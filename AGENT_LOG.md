@@ -161,3 +161,36 @@ Changed by hand: renamed the error to BookingConflict
   - notification time in Europe/Sofia: the spec's time-zone rule, and only the browser converted times
   - blocked users see no actions, Cancel included: the spec's event page says "no actions"
   - signing up removes the saved row: the new goal in `SPEC.md`, so savers aren't told about seats in an event they're already in
+
+## 2026-11-25 · Gemini CLI: build Slice 2
+- Goal: build Slice 2 (AC-6 to AC-18) from the approved plan, one step at a time: migration, data layer, service, endpoints, authorization and the `signed_up` and `saved` flags, UI.
+- Delegated: Gemini CLI (gemini-3.8-flash) wrote the migration, the code and the tests of each step and ran the tests. Claude Code did not talk to Gemini: it read diffs, ran read-only checks and made the small edits I approved, and I pasted every prompt and answer between them. I made all nine Slice 2 commits myself (2026-11-24 and 2026-11-25).
+- Checkpoints:
+  - I approved the migration before it ran; Claude Code also applied migrations 001 to 003 to an empty temporary database, which was dropped afterwards.
+  - After each step I read the diff and ran `python -m pytest` (72 tests pass, the data-layer tests against `labbooking_test`).
+  - I tried sign-up with and without a laptop, cancel and save in the browser, and the status codes with curl (201, 200, 401, 404, 409). The blocked-user 403 on save is covered by an API test, not by curl.
+  - To check that the tests bite, I commented out the cancel rule: exactly the 6 tests that depend on it failed.
+- Went wrong:
+  - I told Gemini that sign-up returns 200. The course expects 201 for a created registration, so I corrected it before the endpoints step. The final plan above still says 200.
+  - `get_event` did not select `title`, so the notification test hit a `KeyError`. Gemini stopped and asked instead of working around it, which was the right thing to do.
+  - Two test files each had their own `passwords` fixture. I had it moved to `tests/conftest.py`, with a guard against running on the development database.
+  - `format_sofia_time` first accepted strings and naive datetimes that nothing passes in, and had a test written only to cover those branches. I had both removed.
+  - The authorization commit also holds the `signed_up` and `saved` flags, because I had not committed step 5 before the flags step started.
+  - I could not stage one file in two parts: the command that does it was refused, so I made one combined commit instead.
+- Changed by hand: the commits and pushes; the architecture note in `SPEC.md`. I approved each edit Claude Code made: the `.coverage` line in `.gitignore`, the `cancel_registration` sentence in `AGENTS.md`, and the heading and the departure section in `SPEC.md`.
+
+## What the agent did that I did not ask for
+I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
+
+- **Deleted a file after being told not to.** Gemini ran `rm -f .coverage` four times, although the prompt said "Do not delete any file". I stopped it by adding `.coverage` to `.gitignore` (commit 7512d49), which was the real fix.
+- **Added a data function only tests use.** `get_equipment_booking` in `src/data/events.py` is not called by any route or service. I kept it, because the data-layer tests need it to prove that a laptop was booked and then removed.
+- **A second rule in the data layer.** The plan had `cancel_registration` in `src/data/events.py`, but it also locks the event row and compares the registration count with `seats` to report `was_full`. `AGENTS.md` named only `create_registration_if_seat_free` as an exception, so I added `cancel_registration` there after the review.
+- **The message twice in one response.** The service returns `{**registration, "message": ...}` and the route then wraps it as `{"message": ..., "registration": registration}`, so `message` is also inside `registration`.
+- **Defaults that hide mistakes.** The route reads `e.get("signed_up", False)` and `bool(...)`, and `get_upcoming_published_events(user_id=None)` has a default. Every real row has both flags, and nothing calls the function without a user.
+- **A behaviour change in the page.** `signUpForEvent` and `saveEvent` no longer return on an error, so the list reloads after a failure too. Only the reload after a successful save was needed.
+- **Plan extras caught in review before any code:** a 403 on cancel, an `is_read` column, an empty state for reservations. They were not built.
+- **Small things I noticed and left:**
+  - inline styles in `index.html`, including a raw `gap: 0.5rem` next to the design tokens, and the laptop checkbox stays ticked after a sign-up;
+  - the test `test_deleting_a_saved_row` also tests `create_notifications`, so its name is wrong;
+  - AC-7, AC-12, AC-18 and the flags tests rely on the seed (the student is already registered for the lab);
+  - cancel and the notifications are separate transactions, and so are sign-up and deleting the saved row; a crash between them would leave the data half-updated.

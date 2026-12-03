@@ -138,6 +138,39 @@ Screens:
 <!-- Exercise 3. One request traced through every layer, naming the file for each one,
      plus one place where your own code does not match this layering. -->
 
+### One request: signing up for an event
+
+1. Browser `src/static/index.html` calls `signUpForEvent` which sends `POST` to `/api/events/<event_id>/register` when click on  Sign Up event button.
+2. Checking the user `src/routes/auth.py`, `get_current_user` and check for a session token in the cookie, if not it says that the user is not authenticated.
+3. Register to event `src/routes/events.py`, `register_for_event` by calling the event_service's sign_up method with event_id.
+4. Sign up for event `src/services/events.py`, `EventsService.sign_up`
+   1. checking if the user is blocked `src/services/events.py`, `EventsService._refuse_blocked`, as if it is blocked, raises an error
+   2. taking an event by `event_id` in `src/services/events.py`, `EventsService._published_event` as if no event with searched id or if it is not published, raises `NotFoundError`
+   3. check is the event booking is open `src/services/events.py`, `EventsService._reservation_is_open`, if not raises a `ConflictError`
+   4. create registration `src/data/events.py`, `EventsRepository.create_registration_if_seat_free`
+   5. delete saved event if saved `src/data/events.py`, `EventsRepository.delete_saved_event` on success
+5. Create registration `src/data/events.py`, `EventsRepository.create_registration_if_seat_free` as it pass the following checks:
+   1. find event as it locks the event row for update
+   2. check if the user is already registered
+   3. is the event full
+   4. register
+   5. book equipment if requested and if possible
+6. The database:
+   1. check `events` table for event
+   2. check `registrations` table for user registration and for available seats
+   3. insert into `registrations` for user registration
+   4. check `equipment_bookings` for available equipment and insert into it if equipment is requested
+7. The response returns registration data: `id`, `user_id`, `event_id`, `created_at` and the following messages:
+   1. `You are signed up with a laptop` - for registration with a laptop
+   2. `No equipment left: please bring your own` - when no equipment left
+   3. `You are signed up` - when registered without equipment
+8. The route returns status `201` with `{"message": ..., "registration": ...}`. If the service raised an error, the route maps `BlockedUserError` to `403`, `NotFoundError` to `404` and `ConflictError` to `409`, and the client gets `{"detail": "<message>"}`. A missing or invalid cookie never reaches the service: it is a `401` from `get_current_user`.
+9. Back in the browser, `signUpForEvent` shows the message (or the error) in the banner and calls `fetchEvents`, which reloads `GET /api/events/upcoming`, so the seats and the "Cancel reservation" button come from the server.
+
+### Where the code departs from the layering
+
+`create_registration_if_seat_free` in `src/data/events.py` is meant to be only SQL, but it counts the seats and the laptops (`taken >= seats`, `taken < equipment_count`) and decides if a person is registered, full or a duplicate. These are business rules, and they belong in `src/services/events.py`. They are in the data layer on purpose: only a locked event row (`SELECT ... FOR UPDATE`) stops two people taking the last seat or the last laptop, so the check and the insert must happen in one transaction. The function returns only a result code (`created_with_equipment`, `full`, `duplicate`, ...) and the service chooses the message for the user. `AGENTS.md` documents this exception. `cancel_registration` in the same file does the same for `was_full` and is not documented there yet.
+
 ## Acceptance criteria
 <!-- Every criterion carries an id. A test proves it by naming that id in its title, for example
      test('AC-3 a booking that overlaps another is refused with 409', ...).
