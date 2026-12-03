@@ -1,7 +1,7 @@
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
-from src.services.errors import ConflictError, NotFoundError
+from src.services.errors import ConflictError, ForbiddenError, NotFoundError
 from src.services.events import BlockedUserError, EventsService, utc_now
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -14,6 +14,8 @@ class FakeEventsRepository:
                 "id": 1,
                 "title": "Upcoming Lab",
                 "description": "Lab desc",
+                "organizer_id": 3,
+                "room_id": 1,
                 "room_name": "Room 101",
                 "status": "published",
                 "start_time": NOW + timedelta(days=1),
@@ -23,7 +25,12 @@ class FakeEventsRepository:
                 "seats": 20,
                 "free_seats": 19,
                 "equipment_count": 5,
+                "free_equipment": 5,
             }
+        ]
+        self.rooms = [
+            {"id": 1, "name": "Room 101", "default_seats": 20, "default_equipment": 10},
+            {"id": 2, "name": "Lab 202", "default_seats": 15, "default_equipment": 15},
         ]
         self.registrations = []
         self.saved_events = []
@@ -120,9 +127,45 @@ class FakeEventsRepository:
             created.append(notif)
         return created
 
+    def get_event_with_details(self, event_id: int):
+        return next((e for e in self.events if e["id"] == event_id), None)
+
+    def get_user_reservations(self, user_id: int):
+        res = []
+        for r in self.registrations:
+            if r["user_id"] == user_id:
+                ev = self.get_event(r["event_id"])
+                has_equip = any(
+                    b["user_id"] == user_id and b["event_id"] == r["event_id"]
+                    for b in self.equipment_bookings
+                )
+                res.append({
+                    "registration_id": r["id"],
+                    "event_id": r["event_id"],
+                    "title": ev["title"],
+                    "room_name": ev.get("room_name", "Room 101"),
+                    "start_time": ev["start_time"],
+                    "duration_minutes": ev["duration_minutes"],
+                    "has_equipment": has_equip,
+                })
+        return res
+
+    def get_free_rooms(self, start_time: datetime, end_time: datetime):
+        blocked_room_ids = set()
+        for e in self.events:
+            if e.get("status") in ("published", "draft"):
+                e_start = e["start_time"]
+                e_end = e_start + timedelta(minutes=e["duration_minutes"])
+                if e_start < end_time and e_end > start_time:
+                    blocked_room_ids.add(e["room_id"])
+        return [r for r in self.rooms if r["id"] not in blocked_room_ids]
+
 
 ACTIVE = {"id": 1, "email": "active@example.com", "role": "user", "is_blocked": False}
 BLOCKED = {"id": 2, "email": "blocked@example.com", "role": "user", "is_blocked": True}
+ORGANIZER = {"id": 3, "email": "org@example.com", "role": "organizer", "is_blocked": False}
+BLOCKED_ORGANIZER = {"id": 4, "email": "blocked_org@example.com", "role": "organizer", "is_blocked": True}
+ADMIN = {"id": 5, "email": "admin@example.com", "role": "admin", "is_blocked": False}
 
 
 def make_service(repo=None):
@@ -414,3 +457,223 @@ def test_get_upcoming_events_reports_signed_up_and_saved_flags():
     events_b = service.get_upcoming_events(user_b)
     assert events_b[0]["signed_up"] is False
     assert events_b[0]["saved"] is True
+
+
+def test_get_upcoming_events_python_filters():
+    repo = FakeEventsRepository()
+    e1 = {
+        "id": 1,
+        "title": "Python Lab",
+        "room_id": 1,
+        "room_name": "Room 101",
+        "status": "published",
+        "start_time": NOW + timedelta(days=1),
+        "duration_minutes": 90,
+        "seats": 20,
+        "free_seats": 10,
+        "equipment_count": 5,
+        "free_equipment": 3,
+    }
+    e2 = {
+        "id": 2,
+        "title": "Robotics",
+        "room_id": 2,
+        "room_name": "Lab 202",
+        "status": "published",
+        "start_time": NOW + timedelta(days=3),
+        "duration_minutes": 60,
+        "seats": 15,
+        "free_seats": 5,
+        "equipment_count": 0,
+        "free_equipment": 0,
+    }
+    e3 = {
+        "id": 3,
+        "title": "AI Seminar",
+        "room_id": 1,
+        "room_name": "Room 101",
+        "status": "published",
+        "start_time": NOW + timedelta(days=5),
+        "duration_minutes": 120,
+        "seats": 30,
+        "free_seats": 20,
+        "equipment_count": 10,
+        "free_equipment": 10,
+    }
+    # Event 4: 21:30 UTC on 2026-11-20 (23:30 in Europe/Sofia, same day)
+    e4 = {
+        "id": 4,
+        "title": "Late Night Lab",
+        "room_id": 1,
+        "room_name": "Room 101",
+        "status": "published",
+        "start_time": datetime(2026, 11, 20, 21, 30, tzinfo=timezone.utc),
+        "duration_minutes": 60,
+        "seats": 20,
+        "free_seats": 20,
+        "equipment_count": 5,
+        "free_equipment": 5,
+    }
+    # Event 5: 22:30 UTC on 2026-11-20 (00:30 in Europe/Sofia next day, 2026-11-21)
+    e5 = {
+        "id": 5,
+        "title": "Past Midnight Lab",
+        "room_id": 2,
+        "room_name": "Lab 202",
+        "status": "published",
+        "start_time": datetime(2026, 11, 20, 22, 30, tzinfo=timezone.utc),
+        "duration_minutes": 60,
+        "seats": 15,
+        "free_seats": 15,
+        "equipment_count": 5,
+        "free_equipment": 5,
+    }
+    repo.events = [e1, e2, e3, e4, e5]
+    service = make_service(repo)
+
+    # 1. No filters: all 5 events
+    all_events = service.get_upcoming_events(ACTIVE)
+    assert len(all_events) == 5
+
+    # 2. date_from filter (timezone-aware)
+    df_aware = NOW + timedelta(days=2)
+    res_df = service.get_upcoming_events(ACTIVE, date_from=df_aware)
+    assert [e["id"] for e in res_df] == [2, 3, 4, 5]
+
+    # 3. date_to filter with datetime (timezone-aware)
+    dt_aware = NOW + timedelta(days=2)
+    res_dt = service.get_upcoming_events(ACTIVE, date_to=dt_aware)
+    assert [e["id"] for e in res_dt] == [1]
+
+    # 4. date_to filter with date object proving Europe/Sofia end-of-day rule:
+    # 21:30 UTC is 23:30 in Sofia (included); 22:30 UTC is 00:30 next day in Sofia (excluded)
+    target_date = date(2026, 11, 20)
+    res_date = service.get_upcoming_events(ACTIVE, date_to=target_date)
+    res_date_ids = [e["id"] for e in res_date]
+    assert 4 in res_date_ids
+    assert 5 not in res_date_ids
+
+    # 5. room filter (case-insensitive and trimmed)
+    res_room = service.get_upcoming_events(ACTIVE, room=" room 101 ")
+    assert [e["id"] for e in res_room] == [1, 3, 4]
+
+    # 6. needs_equipment filter (free_equipment > 0)
+    res_equip = service.get_upcoming_events(ACTIVE, needs_equipment=True)
+    assert [e["id"] for e in res_equip] == [1, 3, 4, 5]
+
+    # 7. combined filters
+    res_comb = service.get_upcoming_events(
+        ACTIVE, room="Room 101", date_to=NOW + timedelta(days=2), needs_equipment=True
+    )
+    assert [e["id"] for e in res_comb] == [1]
+
+
+def test_get_event_details_published_accessible():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+
+    # Published event accessible to normal user
+    details = service.get_event_details(ACTIVE, event_id=1)
+    assert details["title"] == "Upcoming Lab"
+
+    # Non-existent event raises NotFoundError
+    with pytest.raises(NotFoundError, match="Event not found"):
+        service.get_event_details(ACTIVE, event_id=999)
+
+
+def test_get_event_details_unpublished_permissions():
+    repo = FakeEventsRepository()
+    draft = {
+        "id": 2,
+        "title": "Draft Lab",
+        "organizer_id": 3,
+        "room_id": 2,
+        "status": "draft",
+        "seats": 10,
+    }
+    repo.events.append(draft)
+    service = make_service(repo)
+
+    # Visible to its organizer
+    res_org = service.get_event_details(ORGANIZER, event_id=2)
+    assert res_org["id"] == 2
+
+    # Visible to admin
+    res_admin = service.get_event_details(ADMIN, event_id=2)
+    assert res_admin["id"] == 2
+
+    # Refused to regular user
+    with pytest.raises(NotFoundError, match="Event not found"):
+        service.get_event_details(ACTIVE, event_id=2)
+
+    # Refused to a different organizer
+    other_org = {"id": 99, "email": "other@example.com", "role": "organizer", "is_blocked": False}
+    with pytest.raises(NotFoundError, match="Event not found"):
+        service.get_event_details(other_org, event_id=2)
+
+
+def test_list_my_reservations():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+
+    service.sign_up(ACTIVE, event_id=1, book_equipment=True)
+    res = service.list_my_reservations(ACTIVE)
+    assert len(res) == 1
+    assert res[0]["title"] == "Upcoming Lab"
+    assert res[0]["has_equipment"] is True
+
+    # User with no reservations
+    assert service.list_my_reservations(ORGANIZER) == []
+
+
+def test_find_free_rooms_authorization_and_validation():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    start = NOW + timedelta(days=2)
+
+    # Refuses regular user with ForbiddenError
+    with pytest.raises(ForbiddenError, match="Organizer or admin only"):
+        service.find_free_rooms(ACTIVE, start_time=start, duration_minutes=60)
+
+    # Duration <= 0 raises ConflictError
+    with pytest.raises(ConflictError, match="Duration must be greater than zero"):
+        service.find_free_rooms(ORGANIZER, start_time=start, duration_minutes=0)
+
+    with pytest.raises(ConflictError, match="Duration must be greater than zero"):
+        service.find_free_rooms(ORGANIZER, start_time=start, duration_minutes=-30)
+
+    # Organizer succeeds
+    rooms_org = service.find_free_rooms(ORGANIZER, start_time=start, duration_minutes=60)
+    assert len(rooms_org) == 2
+
+    # Admin succeeds
+    rooms_admin = service.find_free_rooms(ADMIN, start_time=start, duration_minutes=60)
+    assert len(rooms_admin) == 2
+
+    # Blocked organizer succeeds (no blocked check for find_free_rooms)
+    rooms_blocked_org = service.find_free_rooms(
+        BLOCKED_ORGANIZER, start_time=start, duration_minutes=60
+    )
+    assert len(rooms_blocked_org) == 2
+
+
+def test_find_free_rooms_overlap_and_half_open_boundaries():
+    repo = FakeEventsRepository()
+    # Event 1 is in Room 101 (room_id=1) from (NOW + 1 day) for 90 minutes
+    event1 = repo.events[0]
+    event1_start = event1["start_time"]
+    event1_end = event1_start + timedelta(minutes=event1["duration_minutes"])
+    service = make_service(repo)
+
+    # 1. Window overlaps the event in Room 101: Room 101 is missing, Lab 202 is returned
+    overlap_start = event1_start + timedelta(minutes=15)
+    rooms_overlapping = service.find_free_rooms(
+        ORGANIZER, start_time=overlap_start, duration_minutes=30
+    )
+    assert [r["name"] for r in rooms_overlapping] == ["Lab 202"]
+
+    # 2. Window starts exactly when that event ends: both rooms are returned
+    rooms_adjacent = service.find_free_rooms(
+        ORGANIZER, start_time=event1_end, duration_minutes=60
+    )
+    assert {r["name"] for r in rooms_adjacent} == {"Room 101", "Lab 202"}

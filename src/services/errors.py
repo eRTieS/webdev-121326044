@@ -12,3 +12,7 @@ class NotFoundError(ServiceError):
 
 class ConflictError(ServiceError):
     pass
+
+
+class ForbiddenError(ServiceError):
+    pass

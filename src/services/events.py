@@ -1,8 +1,13 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-from src.services.errors import BlockedUserError, ConflictError, NotFoundError
+from src.services.errors import (
+    BlockedUserError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+)
 
 SOFIA_TZ = ZoneInfo("Europe/Sofia")
 
@@ -28,9 +33,58 @@ class EventsService:
         self.events_repo = events_repo
         self.now = now
 
-    def get_upcoming_events(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+    def get_upcoming_events(
+        self,
+        user: dict[str, Any],
+        date_from: datetime | None = None,
+        date_to: datetime | date | None = None,
+        room: str | None = None,
+        needs_equipment: bool = False,
+    ) -> list[dict[str, Any]]:
         # All signed-in accounts (including blocked accounts) may view upcoming published events
-        return self.events_repo.get_upcoming_published_events(user["id"])
+        events = self.events_repo.get_upcoming_published_events(user["id"])
+        filtered = []
+        for e in events:
+            if date_from is not None and e["start_time"] < date_from:
+                continue
+            if date_to is not None:
+                dt = (
+                    date_to
+                    if isinstance(date_to, datetime)
+                    else datetime.combine(date_to, time(23, 59, 59, 999999), tzinfo=SOFIA_TZ)
+                )
+                if e["start_time"] > dt:
+                    continue
+            if room is not None and e["room_name"].lower() != room.strip().lower():
+                continue
+            if needs_equipment and e["free_equipment"] <= 0:
+                continue
+            filtered.append(e)
+        return filtered
+
+    def get_event_details(self, user: dict[str, Any], event_id: int) -> dict[str, Any]:
+        event = self.events_repo.get_event_with_details(event_id)
+        if event is None:
+            raise NotFoundError("Event not found")
+        if event["status"] != "published":
+            is_admin = user.get("role") == "admin"
+            is_organizer = user.get("id") == event.get("organizer_id")
+            if not (is_admin or is_organizer):
+                raise NotFoundError("Event not found")
+        return event
+
+    def list_my_reservations(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+        return self.events_repo.get_user_reservations(user["id"])
+
+    def find_free_rooms(
+        self, user: dict[str, Any], start_time: datetime, duration_minutes: int
+    ) -> list[dict[str, Any]]:
+        if user.get("role") not in ("organizer", "admin"):
+            raise ForbiddenError("Organizer or admin only")
+        if duration_minutes <= 0:
+            raise ConflictError("Duration must be greater than zero")
+        end_time = start_time + timedelta(minutes=duration_minutes)
+        return self.events_repo.get_free_rooms(start_time, end_time)
 
     def sign_up(
         self, user: dict[str, Any], event_id: int, book_equipment: bool = False

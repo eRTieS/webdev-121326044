@@ -5,13 +5,20 @@ from pydantic import BaseModel
 
 from src.data.events import EventsRepository
 from src.routes.auth import get_current_user
-from src.services.errors import BlockedUserError, ConflictError, NotFoundError, ServiceError
+from src.services.errors import (
+    BlockedUserError,
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ServiceError,
+)
 from src.services.events import EventsService
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
 ERROR_STATUS = {
     BlockedUserError: status.HTTP_403_FORBIDDEN,
+    ForbiddenError: status.HTTP_403_FORBIDDEN,
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ConflictError: status.HTTP_409_CONFLICT,
 }

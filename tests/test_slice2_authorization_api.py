@@ -57,3 +57,25 @@ def test_unauthenticated_post_save_refused_with_401():
     assert resp.status_code == 401
     assert resp.json()["detail"] == "Not authenticated"
     assert spy.calls == []
+
+
+def test_forbidden_error_maps_to_403():
+    from src.routes.auth import get_current_user
+    from src.services.errors import ForbiddenError
+
+    class ForbiddenEventsService(SpyEventsService):
+        def sign_up(self, user, event_id, book_equipment=False):
+            raise ForbiddenError("Organizer or admin only")
+
+    app.dependency_overrides[get_events_service] = lambda: ForbiddenEventsService()
+    app.dependency_overrides[get_current_user] = lambda: {
+        "id": 1,
+        "email": "test@example.com",
+        "role": "user",
+        "is_blocked": False,
+    }
+    client = TestClient(app)
+
+    resp = client.post("/api/events/1/register")
+    assert resp.status_code == 403
+    assert resp.json()["detail"] == "Organizer or admin only"
