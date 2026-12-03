@@ -383,3 +383,9 @@ def test_get_free_rooms(passwords):
         )
     free_during_cancelled = repo.get_free_rooms(future_start, future_start + timedelta(minutes=60))
     assert "Room 101" in [r["name"] for r in free_during_cancelled]
+
+
+def test_get_room_names(passwords):
+    repo = EventsRepository(TEST_DB)
+    rooms = repo.get_room_names()
+    assert rooms == ["Lab 202", "Room 101"]

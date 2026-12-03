@@ -115,6 +115,12 @@ class EventsRepository:
             cur.execute(sql, (end_time, start_time))
             return cur.fetchall()
 
+    def get_room_names(self) -> list[str]:
+        sql = "SELECT name FROM rooms ORDER BY name ASC;"
+        with get_cursor(self.conn_str) as cur:
+            cur.execute(sql)
+            return [row["name"] for row in cur.fetchall()]
+
     def get_registration(self, user_id: int, event_id: int) -> dict[str, Any] | None:
         sql = """
             SELECT id, user_id, event_id, created_at
