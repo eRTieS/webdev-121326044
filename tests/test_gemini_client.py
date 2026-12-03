@@ -188,3 +188,16 @@ def test_exceptions_do_not_contain_key_url_or_prompt():
         assert "http" not in msg.lower()
         assert "googleapis" not in msg.lower()
         assert "httpx" not in msg.lower()
+
+
+def test_raised_error_suppresses_context_and_has_no_cause():
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("raw timeout from httpx carrying https://generativelanguage.googleapis.com")
+
+    transport = httpx.MockTransport(handler)
+    with pytest.raises(ModelTimeoutError) as exc_info:
+        extract_search_filters("prompt", api_key="test-key", transport=transport)
+
+    err = exc_info.value
+    assert err.__cause__ is None
+    assert err.__suppress_context__ is True
