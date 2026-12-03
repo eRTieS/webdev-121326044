@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Any
 from src.data.db import get_cursor
 
@@ -18,7 +19,8 @@ class EventsRepository:
                 e.equipment_count,
                 e.status,
                 r.name AS room_name,
-                GREATEST(e.seats - COUNT(reg.id), 0) AS free_seats,
+                GREATEST(e.seats - (SELECT COUNT(*) FROM registrations reg WHERE reg.event_id = e.id), 0) AS free_seats,
+                GREATEST(e.equipment_count - (SELECT COUNT(*) FROM equipment_bookings eb WHERE eb.event_id = e.id), 0) AS free_equipment,
                 EXISTS(
                     SELECT 1 FROM registrations r2
                     WHERE r2.event_id = e.id AND r2.user_id = %s
@@ -29,9 +31,7 @@ class EventsRepository:
                 ) AS saved
             FROM events e
             JOIN rooms r ON e.room_id = r.id
-            LEFT JOIN registrations reg ON reg.event_id = e.id
             WHERE e.status = 'published' AND e.start_time > NOW()
-            GROUP BY e.id, r.name
             ORDER BY e.start_time ASC;
         """
         with get_cursor(self.conn_str) as cur:
@@ -47,6 +47,73 @@ class EventsRepository:
         with get_cursor(self.conn_str) as cur:
             cur.execute(sql, (event_id,))
             return cur.fetchone()
+
+    def get_event_with_details(self, event_id: int) -> dict[str, Any] | None:
+        sql = """
+            SELECT 
+                e.id,
+                e.title,
+                e.description,
+                e.organizer_id,
+                e.room_id,
+                r.name AS room_name,
+                e.start_time,
+                e.duration_minutes,
+                e.seats,
+                e.equipment_count,
+                e.status,
+                e.reservation_open,
+                e.reservation_close,
+                GREATEST(e.seats - (SELECT COUNT(*) FROM registrations reg WHERE reg.event_id = e.id), 0) AS free_seats,
+                GREATEST(e.equipment_count - (SELECT COUNT(*) FROM equipment_bookings eb WHERE eb.event_id = e.id), 0) AS free_equipment
+            FROM events e
+            JOIN rooms r ON e.room_id = r.id
+            WHERE e.id = %s;
+        """
+        with get_cursor(self.conn_str) as cur:
+            cur.execute(sql, (event_id,))
+            return cur.fetchone()
+
+    def get_user_reservations(self, user_id: int) -> list[dict[str, Any]]:
+        sql = """
+            SELECT 
+                r.id AS registration_id,
+                e.id AS event_id,
+                e.title,
+                rm.name AS room_name,
+                e.start_time,
+                e.duration_minutes,
+                EXISTS(
+                    SELECT 1 FROM equipment_bookings eb 
+                    WHERE eb.event_id = e.id AND eb.user_id = %s
+                ) AS has_equipment,
+                r.created_at
+            FROM registrations r
+            JOIN events e ON r.event_id = e.id
+            JOIN rooms rm ON e.room_id = rm.id
+            WHERE r.user_id = %s
+            ORDER BY e.start_time ASC;
+        """
+        with get_cursor(self.conn_str) as cur:
+            cur.execute(sql, (user_id, user_id))
+            return cur.fetchall()
+
+    def get_free_rooms(self, start_time: datetime, end_time: datetime) -> list[dict[str, Any]]:
+        sql = """
+            SELECT id, name, default_seats, default_equipment
+            FROM rooms
+            WHERE id NOT IN (
+                SELECT room_id FROM events
+                WHERE room_id IS NOT NULL
+                  AND status IN ('published', 'draft')
+                  AND start_time < %s
+                  AND (start_time + duration_minutes * interval '1 minute') > %s
+            )
+            ORDER BY name ASC;
+        """
+        with get_cursor(self.conn_str) as cur:
+            cur.execute(sql, (end_time, start_time))
+            return cur.fetchall()
 
     def get_registration(self, user_id: int, event_id: int) -> dict[str, Any] | None:
         sql = """
