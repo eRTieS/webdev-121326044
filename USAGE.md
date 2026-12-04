@@ -11,6 +11,12 @@ One row per agent session. In Gemini CLI, type `/stats` before you quit and copy
 | 2026-11-10 | Gemini CLI, gemini-3-flash-preview (loop detector), same session | 22,653 | 233 | | $0.012 |
 | 2026-11-23 | Gemini CLI, gemini-3.8-flash (main), Slice 2 plan and step 1 | 2,087,801 (1,827,481 from cache) | 9,162 | | $0.367 |
 | 2026-11-23 | Gemini CLI, gemini-3.5-flash-lite (utility router + summarizer), same session | 20,860 | 301 | | $0.007 |
+| 2026-12-04 | Gemini CLI, gemini-3.8-flash (main), MCP tools and AI search (one session, 2026-12-03 to 2026-12-04) | 29,545,153 (7,885,332 from cache) | 29,752 | | $16.948 |
+| 2026-12-04 | Gemini CLI, gemini-3.1-pro-preview (main), same session | 1,721,260 (1,291,756 from cache) | 2,316 | | $1.145 |
+| 2026-12-04 | Gemini CLI, gemini-3.5-flash-lite (utility router), same session | 8,623 | 199 | | $0.003 |
+| 2026-12-04 | Gemini CLI, gemini-3.8-flash (main), second `/stats` of the same session id | 33,030,999 (22,300,842 from cache) | 70,904 | | $9.986 |
+| 2026-12-04 | Gemini CLI, gemini-3.5-flash-lite (utility router + summarizer), second `/stats` | 52,019 | 1,046 | | $0.018 |
+| 2026-12-04 | Gemini CLI, gemini-3-flash-preview (loop detector), second `/stats` | 6,435 | 120 | | $0.004 |
 
 Prices used: Gemini Developer API, paid standard tier (ai.google.dev/gemini-api/docs/pricing, 2026-10-14): Gemini 3.8 Flash $0.75 input / $3.75 output per 1M tokens (introductory rate until 2026-12-31), Gemini 3.5 Flash-Lite $0.30 / $2.50; output includes thinking tokens.
 
@@ -23,3 +29,11 @@ For the 2026-11-10 rows (aistudio.google.com/docs/pricing, read 2026-11-11):
 - I assumed the cache was the automatic (implicit) kind, so no cache storage price is added.
 
 The 2026-11-23 rows use the same prices and assumptions as the 2026-11-10 rows.
+
+For the 2026-12-04 rows (aistudio.google.com/docs/pricing, read 2026-12-04, paid standard tier, per 1M tokens, input / cached input / output):
+- Gemini 3.8 Flash: $0.75 / $0.075 / $3.75 through 2026-12-31 (it doubles from 2027-01-01). 21,659,821 uncached input tokens, 7,885,332 cached and 29,752 output tokens: $16.245 + $0.591 + $0.112.
+- Gemini 3.5 Flash-Lite: $0.30 / $0.03 / $2.50.
+- Gemini 3.1 Pro Preview, not in the earlier price lists: $2.00 / $0.20 / $12.00 for prompts up to 200k tokens and $4.00 / $0.40 / $18.00 above. `/stats` does not show the size of each request, so I used the lower prices; if every request was above 200k the row would be about $2.28.
+- I made the same assumptions as for the earlier rows: the cache reads are part of the input tokens `/stats` shows, and the cache is the automatic kind, so no storage price is added.
+- Gemini 3 Flash Preview: $0.50 / $0.05 / $3.00, from the 2026-11-10 list above; I did not read that page again. In the second `/stats`, `gemini-3.1-pro-preview` shows one request and 0 tokens, so it has no row.
+- I have two `/stats` outputs with the same session id (089f6260…): the first after 97 tool calls, 14 hours of wall time and +711 -47 lines, the second at exit after 209 tool calls, 47 hours of wall time and +2182 -94 lines. Their counters do not overlap (the second has 227 requests on 3.8 Flash against 97, and no 3.1 Pro tokens against 1.72M), so I added both. Together they cover the MCP tools and the AI search, 28.1 dollars at list price. If the second output turns out to include the first, the total is too high by the first three rows.

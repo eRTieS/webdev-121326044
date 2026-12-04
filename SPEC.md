@@ -96,7 +96,7 @@ Lab booking.
 <!-- At least three tools your own MCP server exposes over this project's data.
      Each tool calls the same service functions the HTTP API calls, so the same rules apply.
      A description shorter than 20 characters is not a description. -->
-Every tool is read-only: none of them signs up, cancels or changes anything. Every tool acts as the account that `MCP_TOKEN` belongs to, and calls the same service function as the matching HTTP route.
+Every tool is read-only: none of them signs up, cancels or changes anything. Every tool acts as the account that `MCP_TOKEN` belongs to, and calls a service function, the same one the HTTP route calls where there is one.
 
 | Tool | What it does | Who may call it |
 | --- | --- | --- |

@@ -27,10 +27,10 @@ Run everything from the repository root. Settings come from `.env` (copy `.env.e
 <!-- Folder layout, naming, where business rules live, how errors are returned to the client. -->
 - `src/main.py`: creates the FastAPI app, mounts `src/static/` and includes the routes.
 - `src/routes/`: HTTP route handlers. They read the request, call a service, and turn the result into a status code. No rules and no SQL here.
-- `src/services/`: **all business rules live here**: seats, equipment, overlaps, roles, blocking, notifications, and the checks on the model's output. Services know nothing about HTTP or MCP, and get the data layer and the model client passed in, so tests can pass fakes.
+- `src/services/`: **all business rules live here**: seats, equipment, overlaps, roles, blocking, notifications, and the checks on the model's output. Services know nothing about HTTP or MCP, and get the data layer and the model client passed in, so tests can pass fakes. The one exception is `src/services/factories.py`, which builds the services for the routes and the MCP server, so it imports `src/data/` and the model client.
 - `src/data/`: data access. The only place that writes SQL. Two exceptions, on purpose: `create_registration_if_seat_free` checks the seat count itself, because only a locked event row stops two people taking the last seat; and it counts and allocates equipment (laptops) under the same lock, returning a result code while the service picks the user-facing message. `cancel_registration` also locks the event row, because it must count the registrations to tell whether the event was full before the cancel (`was_full`), and it deletes the equipment booking in the same transaction; the service decides whether to notify the people who saved the event.
 - Errors: a service raises a `ServiceError` subclass from `src/services/errors.py` with a message for the user. Routes map `BlockedUserError` to 403, `NotFoundError` to 404 and `ConflictError` to 409, and the client gets `{"detail": "<message>"}`.
-- `src/clients/gemini.py`: the only file that names the model provider.
+- `src/clients/gemini.py`: the only file that names the model provider and the only place that calls it, with a timeout. `src/clients/errors.py` holds the neutral errors it raises, so the services never import the provider's file; `src/services/factories.py` imports the client only to build the service.
 - `src/static/`: the HTML, CSS and JavaScript pages.
 - `migrations/`: numbered SQL files with schema only, no data. `schema_migrations` records which have run; a migration that has run is never edited, only followed by a new one.
 - `mcp-server/server.py`: the MCP server. Its tools import from `src/services/`, never from `src/data/`.
@@ -49,7 +49,7 @@ that talks to the database directly is a second, unguarded way into your data: n
 
 ## The model feature
 <!-- Provider, env var, and the call site. -->
-- The provider is named in exactly one file: 
+- The provider is named in exactly one file: `src/clients/gemini.py`, which is also the call site. `src/services/factories.py` imports it to build the service and does not name the provider itself.
 - The key comes from an environment variable and is never committed or logged.
 - Every call has a timeout and a deterministic fallback, so the app still works when the provider is down or rate-limited.
 - The model's output is re-checked against real data before anything is saved or shown.

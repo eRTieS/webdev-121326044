@@ -179,6 +179,33 @@ Changed by hand: renamed the error to BookingConflict
   - I could not stage one file in two parts: the command that does it was refused, so I made one combined commit instead.
 - Changed by hand: the commits and pushes; the architecture note in `SPEC.md`. I approved each edit Claude Code made: the `.coverage` line in `.gitignore`, the `cancel_registration` sentence in `AGENTS.md`, and the heading and the departure section in `SPEC.md`.
 
+## 2026-12-03 · Gemini CLI: MCP tools for events, reservations and free rooms
+- Goal: the four tools in the "MCP tools" table of `SPEC.md` (`list_upcoming_events`, `get_event`, `list_my_reservations`, `find_free_rooms`), acting as the account `MCP_TOKEN` belongs to, each calling a service function; `node checks/ex3.mjs` from 11/18 towards 18/18.
+- Delegated: Gemini CLI (gemini-3.8-flash) wrote a plan, then three steps one at a time: the data-layer queries, the service layer with `ForbiddenError` and `src/services/factories.py`, and the MCP server with `tests/test_mcp_server.py`. Claude Code reviewed the plan and every diff, ran read-only checks and made no code changes. It made two commits (8ade020, a57dd8a) because I asked it to; I made the others.
+- Checkpoints: the plan was reviewed twice before any code (six corrections, listed below); `python -m pytest` after every step (99 tests at the end of the MCP work); `--cov=src/services --cov-fail-under=100`; `node mcp-server/check.mjs` still 12/12; `ex3.mjs` went from 11 to 13.
+- Went wrong:
+  - The first plan joined `registrations` and `equipment_bookings` in one query, which multiplies the rows and gives a wrong `free_seats`; it also filtered in SQL, used a `cancelled` status that no migration defines, wrote `event.end_time` although there is no such column, and refused blocked organizers in `find_free_rooms`, which the spec does not say.
+  - The test meant to catch the join used one laptop booking, so a bad join would still have passed; I had it changed to 3 registrations and 2 bookings.
+  - The first service code guessed time zones for naive datetimes (the boundary, `server.py`, should do that) and had no test for it; the first `find_free_rooms` tests never blocked a room, so they would not have noticed a wrong end time.
+  - The first `server.py` caught every exception and returned its text to the client, which could show a database host name.
+  - `get_events_service()` was called outside the `try`, so a failure there would have ended the server loop.
+  - The service factories import `src/data`, which `AGENTS.md` did not allow; I accepted this in one file and documented it afterwards.
+- Changed by hand: the commits after the first two; nothing in the code. The SPEC sentence about "the matching HTTP route" and the `AGENTS.md` lines were edited by Claude Code after I approved them.
+
+## 2026-12-04 · Gemini CLI: AI event search
+- Goal: the model feature from `SPEC.md`: a search box that turns text into filters with Gemini, with a 10 second timeout and a keyword search when the model fails; the last four failing `ex3.mjs` model checks.
+- Delegated: Gemini CLI (gemini-3.8-flash) wrote a plan, then five steps: the client (`src/clients/errors.py`, `src/clients/gemini.py`), `get_room_names`, the service (`search_events`, new filters on `get_upcoming_events`), the routes (`GET /api/events/search`, filters on `/upcoming`), and the page. Claude Code reviewed the plan and the diffs; it did not call the model and never saw the key.
+- Checkpoints: the plan was reviewed twice (below); `python -m pytest` after every step (140 tests at the end); service coverage 100%; one test per failure mode with a fake client, none calls the network; `ex3.mjs` went from 13 to 17. I tried the page in the browser. A real call to the provider with my key: not yet run, so the request format is still unverified.
+- Went wrong:
+  - The first plan named the provider in the service and the factory, and filtered the suggested filters in the browser, which cannot bring back the events the server had dropped; I had both changed (neutral `errors.py`, a server request for every edit).
+  - The client's first version could have chained the original `httpx` exception, which carries the URL, into a traceback; fixed with `from None`.
+  - Gemini said it took the request format from the official REST page, but its log shows no page was fetched: it came from memory. `response_mime_type` (snake case) is the field I trust least.
+  - The service first caught every exception around the model call, so a bug would have become a quiet keyword search; narrowed to `ModelError`.
+  - Blank keywords made `get_upcoming_events` return nothing; the browser split keywords on spaces, so a phrase became two words after the first reload.
+  - The timeout is per phase (connect, write, read), not for the whole call, so a slow provider can take longer than 10 seconds in total.
+  - One test failed after Gemini made the `</user_query>` escape case-insensitive, because its assertion searched the whole prompt, which contains the closing tag itself; it was a wrong test, and the corrected one checks the user's text only.
+- Changed by hand: the commits and the browser check. The `AGENTS.md` lines about `src/clients/` were edited by Claude Code after I approved them.
+
 ## What the agent did that I did not ask for
 I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
 
@@ -194,3 +221,13 @@ I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and t
   - the test `test_deleting_a_saved_row` also tests `create_notifications`, so its name is wrong;
   - AC-7, AC-12, AC-18 and the flags tests rely on the seed (the student is already registered for the lab);
   - cancel and the notifications are separate transactions, and so are sign-up and deleting the saved row; a crash between them would leave the data half-updated.
+
+From the MCP and model sessions (read from the diffs of those steps):
+- **Rewrote Exercise 1 code.** In `mcp-server/server.py` Gemini reformatted `find_lecture` and `search_lectures` and replaced `msg["params"]["name"]` with `params.get(...)` and `arguments or {}`. That fixed the crashes my Exercise 1 entry listed as not fixed, but I had not asked for it.
+- **Changed the Slice 1 fake data** in `tests/test_slice1_events_api.py`: `start_time` was an ISO string, which the database never returns, and it added `free_equipment`. The service now needs both.
+- **Broad exception handling in the first drafts:** `except Exception` in the MCP server returning the exception text, and `except (ModelError, Exception)` in the search service. Both were narrowed after review.
+- **Guessing time zones in the service** (naive datetimes read as UTC or Sofia), which the spec does not ask for; removed.
+- **A sixth error class**, `ModelNetworkError`, beyond the five in the plan, and a `transport` parameter on the client so tests can use `httpx.MockTransport`; I kept both and Gemini listed the second under Extras.
+- **`from None` on raises outside an `except`** block in `gemini.py`, where it does nothing; harmless.
+- **A request to rewrite a test:** after one failing run Gemini changed an assertion instead of the code. In that case the assertion was wrong, but it is the move to watch.
+- **The same long inline style repeated four times** on the date and select inputs in `index.html`, instead of one CSS class.
