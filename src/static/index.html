@@ -37,11 +37,142 @@
                 <div x-show="errorMessage" class="banner banner-error" x-text="errorMessage"></div>
                 <div x-show="successMessage" class="banner banner-success" x-text="successMessage"></div>
 
+                <!-- Search and Suggested Filters Section -->
+                <div class="card">
+                    <form @submit.prevent="submitSearch">
+                        <div class="form-group" style="margin-bottom: 0;">
+                            <label for="search-input">Search Events</label>
+                            <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+                                <input
+                                    id="search-input"
+                                    type="text"
+                                    maxlength="200"
+                                    x-model="searchQuery"
+                                    placeholder="e.g. laptop lab on Thursday afternoon"
+                                    :disabled="searchLoading || eventsLoading"
+                                    style="flex: 1; min-width: 200px;"
+                                >
+                                <button
+                                    type="submit"
+                                    class="btn btn-primary"
+                                    :disabled="searchLoading || eventsLoading"
+                                >
+                                    Search
+                                </button>
+                                <button
+                                    type="button"
+                                    class="btn btn-secondary"
+                                    x-show="activeSearchMode !== null"
+                                    @click="clearSearch"
+                                    :disabled="searchLoading || eventsLoading"
+                                >
+                                    Clear search
+                                </button>
+                            </div>
+                        </div>
+                    </form>
+
+                    <!-- Search Error Banner -->
+                    <div x-show="searchError" class="banner banner-error" style="margin-top: var(--space-3); margin-bottom: 0;" x-text="searchError"></div>
+
+                    <!-- Fallback Warning Banner -->
+                    <div x-show="fallbackMessage" class="banner banner-warning" style="margin-top: var(--space-3); margin-bottom: 0;" x-text="fallbackMessage"></div>
+
+                    <!-- Suggested Filters Area -->
+                    <div x-show="showFilters" style="margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-border);">
+                        <h3 style="font-size: var(--font-size-base); margin-bottom: var(--space-3);">Suggested filters</h3>
+                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3);">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="filter-date-from">Date from</label>
+                                <input
+                                    id="filter-date-from"
+                                    type="date"
+                                    x-model="filterDateFrom"
+                                    @change="applyFilters"
+                                    :disabled="eventsLoading"
+                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);"
+                                >
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="filter-date-to">Date to</label>
+                                <input
+                                    id="filter-date-to"
+                                    type="date"
+                                    x-model="filterDateTo"
+                                    @change="applyFilters"
+                                    :disabled="eventsLoading"
+                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);"
+                                >
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="filter-room">Room</label>
+                                <select
+                                    id="filter-room"
+                                    x-model="filterRoom"
+                                    @change="applyFilters"
+                                    :disabled="eventsLoading"
+                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--font-size-base);"
+                                >
+                                    <option value="">Any room</option>
+                                    <template x-for="r in roomNames" :key="r">
+                                        <option :value="r" x-text="r"></option>
+                                    </template>
+                                </select>
+                            </div>
+
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="filter-time-of-day">Time of day</label>
+                                <select
+                                    id="filter-time-of-day"
+                                    x-model="filterTimeOfDay"
+                                    @change="applyFilters"
+                                    :disabled="eventsLoading"
+                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--font-size-base);"
+                                >
+                                    <option value="">Any</option>
+                                    <option value="morning">Morning</option>
+                                    <option value="afternoon">Afternoon</option>
+                                    <option value="evening">Evening</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div style="margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3);">
+                            <div class="form-group" style="margin-bottom: 0;">
+                                <label for="filter-keywords">Keywords (separated by commas)</label>
+                                <input
+                                    id="filter-keywords"
+                                    type="text"
+                                    x-model="filterKeywords"
+                                    @change="applyFilters"
+                                    :disabled="eventsLoading"
+                                    placeholder="e.g. python, machine learning"
+                                >
+                            </div>
+
+                            <div>
+                                <label for="filter-needs-equipment" style="display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-weight: normal; font-size: var(--font-size-sm);">
+                                    <input
+                                        id="filter-needs-equipment"
+                                        type="checkbox"
+                                        x-model="filterNeedsEquipment"
+                                        @change="applyFilters"
+                                        :disabled="eventsLoading"
+                                    >
+                                    <span>Only events with free laptops</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Upcoming Events Section (AC-4, AC-5) -->
                 <div class="card">
                     <div class="header-bar">
                         <h2>Upcoming Lab Events</h2>
-                        <button class="btn btn-secondary" @click="fetchEvents()" :disabled="eventsLoading">Refresh</button>
+                        <button class="btn btn-secondary" @click="reloadCurrentEvents()" :disabled="eventsLoading">Refresh</button>
                     </div>
 
                     <!-- 1. Loading State -->
@@ -170,6 +301,22 @@
                 actionLoading: null,
                 equipmentRequests: {},
 
+                // Search and suggested filters state
+                searchQuery: '',
+                searchLoading: false,
+                searchError: '',
+                fallbackMessage: '',
+                showFilters: false,
+                activeSearchMode: null, // null | 'search' | 'fallback'
+                activeFallbackQuery: '',
+                roomNames: [],
+                filterDateFrom: '',
+                filterDateTo: '',
+                filterRoom: '',
+                filterTimeOfDay: '',
+                filterNeedsEquipment: false,
+                filterKeywords: '',
+
                 async init() {
                     this.loading = true;
                     try {
@@ -240,6 +387,125 @@
                     }
                 },
 
+                buildFilterQueryString() {
+                    const params = new URLSearchParams();
+                    if (this.filterDateFrom) params.append('date_from', this.filterDateFrom);
+                    if (this.filterDateTo) params.append('date_to', this.filterDateTo);
+                    if (this.filterRoom) params.append('room', this.filterRoom);
+                    if (this.filterTimeOfDay) params.append('time_of_day', this.filterTimeOfDay);
+                    if (this.filterNeedsEquipment) params.append('needs_equipment', 'true');
+
+                    if (this.filterKeywords) {
+                        const words = this.filterKeywords
+                            .split(',')
+                            .map(w => w.trim())
+                            .filter(w => w.length > 0);
+                        for (const w of words) {
+                            params.append('keywords', w);
+                        }
+                    }
+                    const qs = params.toString();
+                    return qs ? '?' + qs : '';
+                },
+
+                async applyFilters() {
+                    this.eventsLoading = true;
+                    this.eventsError = '';
+                    try {
+                        const url = '/api/events/upcoming' + this.buildFilterQueryString();
+                        const res = await fetch(url);
+                        if (!res.ok) {
+                            const err = await res.json();
+                            this.eventsError = err.detail || 'Failed to filter upcoming events.';
+                            return;
+                        }
+                        this.events = await res.json();
+                    } catch (e) {
+                        this.eventsError = 'Unable to reach the server to filter events.';
+                    } finally {
+                        this.eventsLoading = false;
+                    }
+                },
+
+                async runSearch(queryText, isSilentReload = false) {
+                    const q = (queryText || '').trim();
+                    if (!q) {
+                        this.searchError = 'Please enter a search query';
+                        return;
+                    }
+                    if (!isSilentReload) {
+                        this.searchLoading = true;
+                        this.searchError = '';
+                    }
+                    this.eventsError = '';
+
+                    try {
+                        const res = await fetch('/api/events/search?q=' + encodeURIComponent(q));
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.searchError = data.detail || 'Search failed';
+                            return;
+                        }
+                        this.events = data.events || [];
+                        this.roomNames = data.room_names || [];
+
+                        if (data.is_fallback) {
+                            this.activeSearchMode = 'fallback';
+                            this.activeFallbackQuery = q;
+                            this.fallbackMessage = data.message || "Smart search isn't available right now, showing keyword results";
+                            this.showFilters = false;
+                        } else {
+                            this.activeSearchMode = 'search';
+                            this.fallbackMessage = '';
+                            this.showFilters = true;
+                            this.filterDateFrom = (data.filters && data.filters.date_from) || '';
+                            this.filterDateTo = (data.filters && data.filters.date_to) || '';
+                            this.filterRoom = (data.filters && data.filters.room) || '';
+                            this.filterTimeOfDay = (data.filters && data.filters.time_of_day) || '';
+                            this.filterNeedsEquipment = !!(data.filters && data.filters.needs_equipment);
+                            this.filterKeywords = ((data.filters && data.filters.keywords) || []).join(', ');
+                        }
+                    } catch (e) {
+                        this.searchError = 'Unable to reach the server to perform search.';
+                    } finally {
+                        if (!isSilentReload) {
+                            this.searchLoading = false;
+                        }
+                    }
+                },
+
+                async submitSearch() {
+                    this.searchError = '';
+                    this.fallbackMessage = '';
+                    await this.runSearch(this.searchQuery, false);
+                },
+
+                async clearSearch() {
+                    this.searchQuery = '';
+                    this.searchError = '';
+                    this.fallbackMessage = '';
+                    this.showFilters = false;
+                    this.activeSearchMode = null;
+                    this.activeFallbackQuery = '';
+                    this.filterDateFrom = '';
+                    this.filterDateTo = '';
+                    this.filterRoom = '';
+                    this.filterTimeOfDay = '';
+                    this.filterNeedsEquipment = false;
+                    this.filterKeywords = '';
+                    await this.fetchEvents();
+                },
+
+                async reloadCurrentEvents() {
+                    if (this.activeSearchMode === 'search') {
+                        await this.applyFilters();
+                    } else if (this.activeSearchMode === 'fallback') {
+                        await this.runSearch(this.activeFallbackQuery, true);
+                    } else {
+                        await this.fetchEvents();
+                    }
+                },
+
                 async signUpForEvent(eventId) {
                     this.actionLoading = eventId;
                     this.errorMessage = '';
@@ -254,7 +520,7 @@
                         } else {
                             this.successMessage = data.message || 'You are signed up';
                         }
-                        await this.fetchEvents();
+                        await this.reloadCurrentEvents();
                     } catch (e) {
                         this.errorMessage = 'Network error while attempting sign-up.';
                     } finally {
@@ -274,7 +540,7 @@
                         } else {
                             this.successMessage = data.message || 'Your reservation is cancelled';
                         }
-                        await this.fetchEvents();
+                        await this.reloadCurrentEvents();
                     } catch (e) {
                         this.errorMessage = 'Network error while attempting to cancel reservation.';
                     } finally {
@@ -294,7 +560,7 @@
                         } else {
                             this.successMessage = data.message || 'Event saved';
                         }
-                        await this.fetchEvents();
+                        await this.reloadCurrentEvents();
                     } catch (e) {
                         this.errorMessage = 'Network error while attempting to save event.';
                     } finally {
@@ -327,6 +593,12 @@
                         this.events = [];
                         this.email = '';
                         this.password = '';
+                        this.searchQuery = '';
+                        this.searchError = '';
+                        this.fallbackMessage = '';
+                        this.showFilters = false;
+                        this.activeSearchMode = null;
+                        this.activeFallbackQuery = '';
                         this.successMessage = 'Signed out';
                     } catch (e) {
                         this.errorMessage = 'Sign out failed';
