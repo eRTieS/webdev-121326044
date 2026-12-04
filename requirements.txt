@@ -1,3 +1,5 @@
+# pinned: opentelemetry-api 1.46.0 breaks fastapi's get_logger call (every request fails); revisit when fixed
+opentelemetry-api==1.45.2
 fastapi>=0.115.0
 uvicorn[standard]>=0.30.0
 itsdangerous>=2.2.0
