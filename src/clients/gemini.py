@@ -1,3 +1,9 @@
+"""Client for the Gemini model provider.
+
+Every failure raises a ModelError from src/clients/errors.py, the call has a
+timeout, and the service then runs its keyword fallback.
+"""
+
 import json
 import os
 from typing import Any

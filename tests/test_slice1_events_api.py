@@ -18,10 +18,11 @@ class Slice1EventsRepository:
                 "title": "Advanced Python Lab",
                 "description": "Lab desc",
                 "room_name": "Room 101",
-                "start_time": (now + timedelta(days=1)).isoformat(),
+                "start_time": now + timedelta(days=1),
                 "duration_minutes": 90,
                 "seats": 20,
                 "free_seats": 19,
+                "free_equipment": 10,
                 "status": "published",
                 "is_future": True,
             },
@@ -31,10 +32,11 @@ class Slice1EventsRepository:
                 "title": "Draft Robotics Workshop",
                 "description": "Draft desc",
                 "room_name": "Lab 202",
-                "start_time": (now + timedelta(days=1)).isoformat(),
+                "start_time": now + timedelta(days=1),
                 "duration_minutes": 120,
                 "seats": 15,
                 "free_seats": 15,
+                "free_equipment": 15,
                 "status": "draft",
                 "is_future": True,
             },
@@ -44,10 +46,11 @@ class Slice1EventsRepository:
                 "title": "Introductory Linux Lab",
                 "description": "Past desc",
                 "room_name": "Room 101",
-                "start_time": (now - timedelta(hours=1)).isoformat(),
+                "start_time": now - timedelta(hours=1),
                 "duration_minutes": 60,
                 "seats": 20,
                 "free_seats": 20,
+                "free_equipment": 10,
                 "status": "published",
                 "is_future": False,
             },
@@ -154,3 +157,93 @@ def test_AC_5_blocked_user_login_sees_message_signup_save_refused_403():
     assert save_resp.status_code == 403
     assert save_resp.json()["detail"] == "Your account is blocked"
     assert len(events_repo.saved_events) == 0
+
+
+def test_upcoming_events_query_parameters_and_validation():
+    users_repo = FakeUsersRepository()
+    events_repo = Slice1EventsRepository()
+
+    auth_service = AuthService(users_repo, session_secret="test-secret", default_iterations=1000)
+    events_service = EventsService(events_repo)
+
+    app.dependency_overrides[get_auth_service] = lambda: auth_service
+    app.dependency_overrides[get_events_service] = lambda: events_service
+
+    client = TestClient(app)
+    reg = client.post("/api/auth/register", json={"email": "filter_user@tu-sofia.bg", "password": "Password123!"})
+    client.cookies.set(COOKIE_NAME, reg.cookies[COOKIE_NAME])
+
+    # 1. Unchanged result with no parameters
+    resp_no_params = client.get("/api/events/upcoming")
+    assert resp_no_params.status_code == 200
+    assert len(resp_no_params.json()) == 1
+
+    # 2. 200 with valid filters
+    resp_filtered = client.get(
+        "/api/events/upcoming?room=Room%20101&time_of_day=afternoon&needs_equipment=false&keywords=Python&keywords=Lab"
+    )
+    assert resp_filtered.status_code == 200
+
+    # 3. 422 for bad date
+    resp_bad_date = client.get("/api/events/upcoming?date_from=not-a-valid-date")
+    assert resp_bad_date.status_code == 422
+
+    # 4. 422 for bad time_of_day
+    resp_bad_tod = client.get("/api/events/upcoming?time_of_day=midnight")
+    assert resp_bad_tod.status_code == 422
+
+
+class SpyUpcomingEventsService:
+    def __init__(self):
+        self.calls = []
+
+    def get_upcoming_events(
+        self, user, date_from=None, date_to=None, room=None, needs_equipment=False, time_of_day=None, keywords=None
+    ):
+        self.calls.append({
+            "user": user,
+            "date_from": date_from,
+            "date_to": date_to,
+            "room": room,
+            "needs_equipment": needs_equipment,
+            "time_of_day": time_of_day,
+            "keywords": keywords,
+        })
+        return []
+
+
+def test_upcoming_events_query_parameters_passed_to_service_correctly():
+    users_repo = FakeUsersRepository()
+    auth_service = AuthService(users_repo, session_secret="test-secret", default_iterations=1000)
+    spy_service = SpyUpcomingEventsService()
+
+    app.dependency_overrides[get_auth_service] = lambda: auth_service
+    app.dependency_overrides[get_events_service] = lambda: spy_service
+
+    client = TestClient(app)
+    reg = client.post("/api/auth/register", json={"email": "spy_user@tu-sofia.bg", "password": "Password123!"})
+    client.cookies.set(COOKIE_NAME, reg.cookies[COOKIE_NAME])
+
+    # 1. With parameters
+    client.get(
+        "/api/events/upcoming?date_from=2026-11-20&time_of_day=afternoon&keywords=Python&keywords=Lab&room=Room%20101&needs_equipment=true"
+    )
+    assert len(spy_service.calls) == 1
+    call1 = spy_service.calls[0]
+    from datetime import date
+    assert call1["date_from"] == date(2026, 11, 20)
+    assert call1["time_of_day"] == "afternoon"
+    assert call1["keywords"] == ["Python", "Lab"]
+    assert call1["room"] == "Room 101"
+    assert call1["needs_equipment"] is True
+
+    # 2. With no parameters
+    client.get("/api/events/upcoming")
+    assert len(spy_service.calls) == 2
+    call2 = spy_service.calls[1]
+    assert call2["date_from"] is None
+    assert call2["date_to"] is None
+    assert call2["time_of_day"] is None
+    assert call2["room"] is None
+    assert call2["needs_equipment"] is False
+    assert call2["keywords"] is None
