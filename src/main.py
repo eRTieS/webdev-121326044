@@ -9,7 +9,9 @@ from src.env_files import load_env_files
 from src.routes.admin import api_router as admin_api_router
 from src.routes.admin import page_router as admin_page_router
 from src.routes.auth import router as auth_router
+from src.routes.errors import register_error_handlers
 from src.routes.events import router as events_router
+from src.routes.health import router as health_router
 from src.routes.google import router as google_router
 from src.routes.notifications import announcements_router
 from src.routes.notifications import router as notifications_router
@@ -33,7 +35,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Lab Booking System", lifespan=lifespan)
+register_error_handlers(app)
 
+app.include_router(health_router)
 app.include_router(auth_router)
 app.include_router(events_router)
 app.include_router(rooms_router)

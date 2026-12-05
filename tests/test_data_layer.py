@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
-from src.data.db import get_cursor, transaction
+from src.data.db import get_cursor, ping, transaction
 from src.data.events import EventsRepository
 from src.data.migrate import migrate
 from src.data.rooms import RoomsRepository
@@ -906,3 +906,9 @@ def test_rooms_are_created_renamed_and_deleted(passwords):
     assert rooms.room_has_events(room_ids()[0]) is True
     rooms.delete_room(room["id"])
     assert rooms.get_room(room["id"]) is None
+
+
+def test_ping_answers_for_a_live_database_and_raises_for_an_unreachable_one(passwords):
+    assert ping(TEST_DB) is None
+    with pytest.raises(psycopg.OperationalError):
+        ping("postgresql://nobody@127.0.0.1:1/nothing", timeout_seconds=2)
