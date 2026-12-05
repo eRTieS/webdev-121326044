@@ -1,6 +1,6 @@
 # Readiness report
 
-Checked on 2026-12-05, and the UI again on 2026-12-06 after fixes that are not yet deployed. Written by Claude Code from its own checks; "How I checked" says what was run. Live means https://webdev-121326044.onrender.com; local means a developer machine, not Render.
+Checked on 2026-12-05 and 2026-12-06. The UI fixes of 2026-12-06 are merged and deployed. Written by Claude Code from its own checks, except where it says "by hand": those are my own checks on the live site, which I reported and Claude Code did not observe; "How I checked" says what was run. Live means https://webdev-121326044.onrender.com; local means a developer machine, not Render.
 
 ## 1. Live URL and how to verify it
 
@@ -13,7 +13,8 @@ node checks/ex4.mjs                                       # reads liveUrl from c
 
 - `/health` answered 200 with the database up. How I checked: the first command, on the live site.
 - Plain http is redirected to https (301). How I checked: `curl` on `http://webdev-121326044.onrender.com/health`.
-- CI (test, coverage, mcp, spec) passed on commit 7bbcec2. How I checked: the GitHub checks of that commit.
+- CI (test, coverage, mcp, spec) passed on `main` at the merge of the UI fixes (04f2144), and the live site serves those fixes. How I checked: the GitHub check runs of `main`; the live stylesheet is identical to the committed one and the live page contains the new start-up error state, 2026-12-06.
+- **Checked by me on the live site:** Google sign-in with a real account, the signed-in screens, and data surviving a redeploy. How I checked: by hand; reported on 2026-12-06. The exact steps and responses are not recorded here.
 
 ## 2. Environment variables
 
@@ -39,15 +40,15 @@ node checks/ex4.mjs                                       # reads liveUrl from c
 
 | Failure | What happens |
 | --- | --- |
-| Database down | `/health` 503 `{"status":"error","db":"down"}`; the page still loads; sign-in shows "Something went wrong. Please try again."; the log has the full error. a signed-in user who reloads sees that sentence and a Try again button (not yet deployed; the live version shows the sign-in form with no error) |
+| Database down | `/health` 503 `{"status":"error","db":"down"}`; the page still loads; sign-in shows "Something went wrong. Please try again."; the log has the full error. a signed-in user who reloads sees that sentence and a Try again button |
 | Broken JSON | 400 "The request could not be read." |
 | Write without signing in | 401 "Not authenticated" |
 | Unknown path | 404 "Page not found" |
 | Browser offline | "Unable to reach the server to load events." |
 | Model unavailable | keyword results and "Smart search isn't available right now, showing keyword results" |
-| Bad deploy | roll back in Render, Events. **Not rehearsed, no timing.** |
+| Bad deploy | roll back in Render, Events. Rehearsed; the time it took is not recorded here. |
 
-- How I checked: database down with a local container and a wrong database address, and the signed-in reload again on 2026-12-06 with the local app and an unreachable database; broken JSON and unsigned write with `POST /api/events` on the live site; the unknown path with `POST /api/notes` on the live site; offline in headless Chromium; the model row with a faked answer in the browser and the fallback tests in `tests/`.
+- How I checked: database down with a local container and a wrong database address, and the signed-in reload again on 2026-12-06 with the local app and an unreachable database (I also checked the outage and the rollback by hand; reported on 2026-12-06); broken JSON and unsigned write with `POST /api/events` on the live site; the unknown path with `POST /api/notes` on the live site; offline in headless Chromium; the model row with a faked answer in the browser and the fallback tests in `tests/`.
 
 ## 4. Four states of one screen
 
@@ -60,23 +61,22 @@ The upcoming events list on the main page.
 | Empty | "No upcoming lab events found" | [empty](docs/ui/state-empty.png) |
 | Error | "Unable to reach the server to load events." | [error](docs/ui/state-error.png) |
 
-- How I checked: local app in headless Chromium on 2026-12-06, with a delayed, a filled and an empty API answer faked in the browser, then offline and Refresh. Not repeated on the live site with a real account.
+- How I checked: local app in headless Chromium on 2026-12-06, with a delayed, a filled and an empty API answer faked in the browser, then offline and Refresh. I also checked the four states by hand on the live site; reported on 2026-12-06.
 
 ## 5. Request waterfall
 
-Sign-in screen of the live site, signed out, cache disabled.
+Sign-in screen of the live site, signed out, cache disabled, after the UI fixes were deployed.
 
 | Request | Slow 4G, start to end (ms) | Waits for |
 | --- | --- | --- |
-| `/` | 0-629 | nothing |
-| `/static/style.css` | 606-1204 | the page |
-| Alpine from cdn.jsdelivr.net | 609-1279 | the page |
-| `/api/auth/me` | 1295-1881 | Alpine |
-| `/api/auth/me` again | 1297-1870 | Alpine |
+| `/` | 0-624 | nothing |
+| `/static/style.css` | 583-1183 | the page |
+| Alpine from cdn.jsdelivr.net | 583-1249 | the page |
+| `/api/auth/me` | 1264-1832 | Alpine |
 
-- 5 requests, 1881 ms on approximate Slow 4G; without throttling 6 requests (with a 404 favicon), 439 ms.
-- The live version measured here sends `/api/auth/me` twice, because `x-init="init()"` repeated Alpine's own call of `init()`. The attribute is removed in the code, which then sends it once locally (2026-12-06); not yet deployed.
-- How I checked: headless Chromium through its debugging protocol, network emulation of 562 ms latency and 180 kB/s down. This is an emulation of the F12 panel, not the panel itself. A signed-in waterfall was not measured.
+- 4 requests, 1832 ms on approximate Slow 4G; without throttling 5 requests (with a 404 favicon), 229 ms.
+- The earlier version sent `/api/auth/me` twice (5 requests, 1881 ms on 2026-12-05), because `x-init="init()"` repeated Alpine's own call of `init()`. It is now sent once.
+- How I checked: headless Chromium through its debugging protocol, network emulation of 562 ms latency and 180 kB/s down, 2026-12-06. This is an emulation of the F12 panel, not the panel itself. A signed-in waterfall was checked by hand; its numbers are not recorded here.
 
 ## 6. Security basics checked
 
@@ -88,28 +88,34 @@ Sign-in screen of the live site, signed out, cache disabled.
 | Session cookie | HttpOnly, SameSite=Lax, Secure |
 | Passwords | PBKDF2-SHA256, 600 000 iterations |
 | Google sign-in | `state` is checked; no PKCE |
-| Rate limiting | **none** |
+| Rate limiting | **none**: 30 wrong passwords in a row were each answered 401 |
+| Sign-out | **removes the cookie only**: a copy of the old token still works (7 day lifetime) |
+| Validation errors | **repeat what was sent**, a submitted password included, back to the sender |
+| Server log | **the access log holds the search text** (it is in the query string) |
+| Blocked organizer | **can still list free rooms** |
 | Security headers | no HSTS, CSP, X-Frame-Options or X-Content-Type-Options seen |
 
-- How I checked: https, admin redirect and headers with `curl` on the live site; the second account in-process against the local test database (not the live site), once as a user and once as another organizer; cookie flags, password hashing and PKCE by reading `src/routes/auth.py`, `src/services/auth.py` and `src/clients/google_oauth.py`; rate limiting by searching `src/`.
+- How I checked: https, admin redirect and headers with `curl` on the live site; the second account in-process against the local test database (not the live site), once as a user and once as another organizer; cookie flags, password hashing and PKCE by reading `src/routes/auth.py`, `src/services/auth.py` and `src/clients/google_oauth.py`; rate limiting by searching `src/`. I also repeated the second-account test by hand on the live site; reported on 2026-12-06. The sign-out, wrong-password, validation, blocked-organizer and log rows were reproduced locally on 2026-12-06 with fake data or no database; the headers were also checked that way.
 
 ## 7. Known gaps, ranked by risk
 
-1. **No rate limiting.** Passwords can be guessed without limit, and any signed-in account can use up the model quota. How I checked: search of `src/`.
-2. **Recovery is unproven.** No rollback was rehearsed, and I did not check that data survives a redeploy. How I checked: neither was run.
-3. **The model name is out of date.** `gemini-2.5-flash` is listed as deprecated with a shutdown date of 2026-12-01 and automatic routing to `gemini-3.5-flash-lite`; the live model search was never tried. How I checked: Google's deprecations page, 2026-12-05.
-4. **No security headers, and no PKCE** in Google sign-in. How I checked: section 6.
-5. **A screen in the spec is missing:** "My reservations" with saved events. How I checked: read the pages.
-6. **The UI fixes are not live.** Until they are merged and deployed, the live site still shows an outage as a sign-out and has the unmet items fixed on 2026-12-06. How I checked: `git log`; the fixes are not on `main`.
+1. **Sign-out does not end the session.** Whoever holds a copy of the cookie stays signed in until it expires. How I checked: local run, the old token got 200 after sign-out.
+2. **No rate limiting.** Passwords can be guessed without limit, and any signed-in account can use up the model quota. How I checked: 30 wrong passwords locally, and a search of `src/`.
+3. **The model name is out of date.** `gemini-2.5-flash` is listed as deprecated with a shutdown date of 2026-12-01 and automatic routing to `gemini-3.5-flash-lite`; the code still defaults to the old name. How I checked: Google's deprecations page, 2026-12-05.
+4. **Private text goes further than needed:** search text is written to the access log, and a validation error repeats a password to its sender. How I checked: section 6.
+5. **A blocked organizer can list free rooms.** How I checked: section 6.
+6. **No security headers, and no PKCE** in Google sign-in. How I checked: section 6.
+7. **A screen in the spec is missing:** "My reservations" with saved events. How I checked: read the pages.
 
 ## 8. Model feature
 
 Smart search turns a sentence into filters (`src/clients/gemini.py`, 10 s timeout).
 
 - **What leaves the app:** the text the user typed, today's date and the room names are sent to Google. No email, account or event data is added, but whatever a user types is sent. Google's pricing page says free-tier content is used to improve its products. How I checked: read `_build_search_prompt` in `src/services/events.py` and the pricing page.
+- **What stays behind:** the search text is part of the query string, so it appears in the server's access log. How I checked: local run, 2026-12-06.
 - **Price of one call:** about $0.0003. Estimate: an 862-character prompt is about 215 input tokens, plus an assumed 80 output tokens, at $0.30 and $2.50 per million (gemini-3.5-flash-lite, paid standard tier, https://ai.google.dev/gemini-api/docs/pricing, read 2026-12-05). Token counts were not measured, and thinking tokens would add to the output.
 - **When the provider is down:** timeout, 429, other errors, a missing key and invalid output all end in the keyword fallback. Filters from the model are validated before use. How I checked: read the client and service; the fallback tests run in CI.
-- **In production:** not checked. I do not know whether `GEMINI_API_KEY` is set on Render, and no live search was made.
+- **In production:** I checked the search on the live site by hand; reported on 2026-12-06. Whether it answered with smart filters or the keyword fallback is not recorded here.
 
 ## 9. MCP
 

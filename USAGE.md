@@ -17,7 +17,8 @@ One row per agent session. In Gemini CLI, type `/stats` before you quit and copy
 | 2026-12-04 | Gemini CLI, gemini-3.8-flash (main), second `/stats` of the same session id | 33,030,999 (22,300,842 from cache) | 70,904 | | $9.986 |
 | 2026-12-04 | Gemini CLI, gemini-3.5-flash-lite (utility router + summarizer), second `/stats` | 52,019 | 1,046 | | $0.018 |
 | 2026-12-04 | Gemini CLI, gemini-3-flash-preview (loop detector), second `/stats` | 6,435 | 120 | | $0.004 |
-| 2026-12-05 | Claude Code, claude-sonnet-5-5, Exercise 4 (main session transcript up to writing the report; subagents not counted) | 24,238,661 (23,780,357 from cache) | 146,615 | | not computed |
+| 2026-12-05 to 2026-12-06 | Claude Code, claude-sonnet-5-5 (main), Exercise 4, UI fixes and review, one session, up to this documentation update | 30,876,582 (30,313,205 from cache) | 199,316 | | $7.28 |
+| 2026-12-05 to 2026-12-06 | Claude Code, claude-haiku-5-5 (web page reading subagents), same session | 502,443 (237,199 from cache) | 41,253 | | $0.056 |
 
 Prices used: Gemini Developer API, paid standard tier (ai.google.dev/gemini-api/docs/pricing, 2026-10-14): Gemini 3.8 Flash $0.75 input / $3.75 output per 1M tokens (introductory rate until 2026-12-31), Gemini 3.5 Flash-Lite $0.30 / $2.50; output includes thinking tokens.
 
@@ -38,3 +39,5 @@ For the 2026-12-04 rows (aistudio.google.com/docs/pricing, read 2026-12-04, paid
 - I made the same assumptions as for the earlier rows: the cache reads are part of the input tokens `/stats` shows, and the cache is the automatic kind, so no storage price is added.
 - Gemini 3 Flash Preview: $0.50 / $0.05 / $3.00, from the 2026-11-10 list above; I did not read that page again. In the second `/stats`, `gemini-3.1-pro-preview` shows one request and 0 tokens, so it has no row.
 - I have two `/stats` outputs with the same session id (089f6260…): the first after 97 tool calls, 14 hours of wall time and +711 -47 lines, the second at exit after 209 tool calls, 47 hours of wall time and +2182 -94 lines. Their counters do not overlap (the second has 227 requests on 3.8 Flash against 97, and no 3.1 Pro tokens against 1.72M), so I added both. Together they cover the MCP tools and the AI search, 28.1 dollars at list price. If the second output turns out to include the first, the total is too high by the first three rows.
+
+Claude Code rows: counted from the session transcript and priced at the list prices on https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-06 (cache writes and reads at their own rates).
