@@ -18,7 +18,7 @@ The course setup page explains accounts, sign-in, free limits and what to do if 
 
 | Path | What it is for |
 |---|---|
-| `.devcontainer/` | The workspace definition: Node 22, Python 3.12, SQLite, Docker, GitHub CLI, Gemini CLI |
+| `.devcontainer/` | The workspace definition: Node 22, Python 3.12, Docker, GitHub CLI, Gemini CLI |
 | `.gemini/settings.json` | Tells Gemini CLI to read `AGENTS.md`, and where it finds your MCP servers (Exercise 1) |
 | `.vscode/mcp.json` | The same for Copilot, if you use it (the key is `servers`) |
 | `.github/workflows/ci.yml` | Runs your tests, the coverage gate, the MCP conformance check and the spec check on every push |
