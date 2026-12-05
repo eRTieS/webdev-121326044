@@ -1,7 +1,10 @@
 import os
+import contextvars
 from contextlib import contextmanager
 import psycopg
 from psycopg.rows import dict_row
+
+_active_connection = contextvars.ContextVar("active_connection", default=None)
 
 
 def database_url() -> str:
@@ -17,7 +20,35 @@ def get_connection(conn_str: str | None = None):
 
 @contextmanager
 def get_cursor(conn_str: str | None = None):
-    with get_connection(conn_str) as conn:
+    conn = _active_connection.get()
+    if conn is not None:
         with conn.cursor() as cur:
             yield cur
+    else:
+        with get_connection(conn_str) as conn:
+            with conn.cursor() as cur:
+                yield cur
+            conn.commit()
+
+
+@contextmanager
+def transaction(conn_str: str | None = None):
+    """
+    Global lock order: the event row first, then the rooms in ascending id. Never the other way round.
+    """
+    existing_conn = _active_connection.get()
+    if existing_conn is not None:
+        yield existing_conn
+        return
+
+    conn = get_connection(conn_str)
+    token = _active_connection.set(conn)
+    try:
+        yield conn
         conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        _active_connection.reset(token)
+        conn.close()

@@ -9,6 +9,7 @@ from src.services.errors import (
     ConflictError,
     ForbiddenError,
     NotFoundError,
+    ValidationError,
 )
 
 SOFIA_TZ = ZoneInfo("Europe/Sofia")
@@ -273,14 +274,18 @@ class EventsService:
         return self.events_repo.get_user_reservations(user["id"])
 
     def find_free_rooms(
-        self, user: dict[str, Any], start_time: datetime, duration_minutes: int
+        self,
+        user: dict[str, Any],
+        start_time: datetime,
+        duration_minutes: int,
+        exclude_event_id: int | None = None,
     ) -> list[dict[str, Any]]:
         if user.get("role") not in ("organizer", "admin"):
             raise ForbiddenError("Organizer or admin only")
         if duration_minutes <= 0:
-            raise ConflictError("Duration must be greater than zero")
+            raise ValidationError("Duration must be greater than zero")
         end_time = start_time + timedelta(minutes=duration_minutes)
-        return self.events_repo.get_free_rooms(start_time, end_time)
+        return self.events_repo.get_free_rooms(start_time, end_time, exclude_event_id)
 
     def sign_up(
         self, user: dict[str, Any], event_id: int, book_equipment: bool = False
@@ -290,17 +295,25 @@ class EventsService:
         if not self._reservation_is_open(event):
             raise ConflictError("Reservation is not open")
 
-        result, registration = self.events_repo.create_registration_if_seat_free(
-            user["id"], event_id, book_equipment
-        )
-        if result == "missing":
-            raise NotFoundError("Event not found")
-        if result == "duplicate":
-            raise ConflictError("You are already signed up")
-        if result == "full":
-            raise ConflictError("This event is full")
+        # The seat, the saved row and the organizer's notification are one change
+        with self.events_repo.transaction():
+            result, registration = self.events_repo.create_registration_if_seat_free(
+                user["id"], event_id, book_equipment
+            )
+            if result == "missing":
+                raise NotFoundError("Event not found")
+            if result == "duplicate":
+                raise ConflictError("You are already signed up")
+            if result == "full":
+                raise ConflictError("This event is full")
 
-        self.events_repo.delete_saved_event(user["id"], event_id)
+            self.events_repo.delete_saved_event(user["id"], event_id)
+            organizer_id = event.get("organizer_id")
+            if organizer_id is not None and organizer_id != user["id"]:
+                when = format_sofia_time(event["start_time"])
+                self.events_repo.create_notifications(
+                    [organizer_id], event_id, f"{user['email']} signed up for {event['title']} on {when}"
+                )
 
         if result == "created_with_equipment":
             message = "You are signed up with a laptop"
@@ -313,19 +326,41 @@ class EventsService:
 
     def cancel_reservation(self, user: dict[str, Any], event_id: int) -> dict[str, str]:
         # Cancel has no blocked check and no published check
-        result, was_full = self.events_repo.cancel_registration(user["id"], event_id)
-        if result == "missing":
-            raise NotFoundError("You have no reservation for this event")
+        with self.events_repo.transaction():
+            had_laptop = self.events_repo.get_equipment_booking(user["id"], event_id) is not None
+            result, was_full = self.events_repo.cancel_registration(user["id"], event_id)
+            if result == "missing":
+                raise NotFoundError("You have no reservation for this event")
 
-        if was_full:
-            savers = self.events_repo.get_saver_ids(event_id)
-            if savers:
+            savers = self.events_repo.get_saver_ids(event_id) if was_full else []
+            # A laptop that frees up goes to the people who asked to be told, once
+            watchers = self.events_repo.pop_equipment_watchers(event_id) if had_laptop else []
+            watchers = [w for w in watchers if w != user["id"]]
+            if savers or watchers:
                 event = self.events_repo.get_event(event_id)
-                time_str = format_sofia_time(event["start_time"])
-                message = f"{event['title']} on {time_str}: a seat has opened up"
-                self.events_repo.create_notifications(savers, event_id, message)
+                when = format_sofia_time(event["start_time"])
+                if savers:
+                    message = f"{event['title']} on {when}: a seat has opened up"
+                    self.events_repo.create_notifications(savers, event_id, message)
+                if watchers:
+                    message = f"A laptop has become free for {event['title']} on {when}"
+                    self.events_repo.create_notifications(watchers, event_id, message)
 
         return {"message": "Your reservation is cancelled"}
+
+    def notify_about_equipment(self, user: dict[str, Any], event_id: int) -> dict[str, str]:
+        self._refuse_blocked(user)
+        self._published_event(event_id)
+        self.events_repo.add_equipment_watcher(user["id"], event_id)
+        return {"message": "We will tell you when a laptop is free"}
+
+    def stop_notifying_about_equipment(self, user: dict[str, Any], event_id: int) -> dict[str, str]:
+        self.events_repo.remove_equipment_watcher(user["id"], event_id)
+        return {"message": "You will not be told about laptops for this event"}
+
+    def get_announcements(self, user: dict[str, Any]) -> list[dict[str, Any]]:
+        """Published events that have not started, newest published first."""
+        return self.events_repo.get_announcements(self.now())
 
     def save_event(self, user: dict[str, Any], event_id: int) -> dict[str, Any]:
         self._refuse_blocked(user)

@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -11,7 +12,7 @@ from src.clients.errors import (
     ModelRateLimitError,
     ModelTimeoutError,
 )
-from src.services.errors import ConflictError, ForbiddenError, NotFoundError
+from src.services.errors import ConflictError, ForbiddenError, NotFoundError, ValidationError
 from src.services.events import BlockedUserError, EventsService, utc_now
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
@@ -46,7 +47,31 @@ class FakeEventsRepository:
         self.saved_events = []
         self.equipment_bookings = []
         self.notifications = []
+        self.watchers = []  # user ids who asked about laptops, for event 1
         self.vanish_on_lock = False
+        self.transactions = 0
+
+    @contextmanager
+    def transaction(self):
+        self.transactions += 1
+        yield
+
+    def add_equipment_watcher(self, user_id: int, event_id: int):
+        if (user_id, event_id) not in self.watchers:
+            self.watchers.append((user_id, event_id))
+
+    def remove_equipment_watcher(self, user_id: int, event_id: int):
+        before = len(self.watchers)
+        self.watchers = [w for w in self.watchers if w != (user_id, event_id)]
+        return len(self.watchers) < before
+
+    def pop_equipment_watchers(self, event_id: int):
+        popped = [u for u, e in self.watchers if e == event_id]
+        self.watchers = [w for w in self.watchers if w[1] != event_id]
+        return popped
+
+    def get_announcements(self, now: datetime):
+        return [e for e in self.events if e["status"] == "published" and e["start_time"] > now]
 
     def get_upcoming_published_events(self, user_id: int | None = None):
         return [
@@ -160,9 +185,11 @@ class FakeEventsRepository:
                 })
         return res
 
-    def get_free_rooms(self, start_time: datetime, end_time: datetime):
+    def get_free_rooms(self, start_time: datetime, end_time: datetime, exclude_event_id=None):
         blocked_room_ids = set()
         for e in self.events:
+            if e["id"] == exclude_event_id:
+                continue
             if e.get("status") in ("published", "draft"):
                 e_start = e["start_time"]
                 e_end = e_start + timedelta(minutes=e["duration_minutes"])
@@ -393,6 +420,7 @@ def test_cancel_reservation_when_full_notifies_savers_in_sofia_time():
     service.save_event(user2, event_id=1)
     service.save_event(user3, event_id=1)
     assert len(repo.saved_events) == 2
+    repo.notifications.clear()  # the organizer's "signed up" message is not what this test is about
 
     service.cancel_reservation(user1, event_id=1)
     assert len(repo.notifications) == 2
@@ -415,6 +443,7 @@ def test_cancel_reservation_when_not_full_does_not_notify_savers():
 
     service.sign_up(user1, event_id=1)
     service.save_event(user2, event_id=1)
+    repo.notifications.clear()
 
     service.cancel_reservation(user1, event_id=1)
     assert repo.notifications == []
@@ -649,10 +678,10 @@ def test_find_free_rooms_authorization_and_validation():
         service.find_free_rooms(ACTIVE, start_time=start, duration_minutes=60)
 
     # Duration <= 0 raises ConflictError
-    with pytest.raises(ConflictError, match="Duration must be greater than zero"):
+    with pytest.raises(ValidationError, match="Duration must be greater than zero"):
         service.find_free_rooms(ORGANIZER, start_time=start, duration_minutes=0)
 
-    with pytest.raises(ConflictError, match="Duration must be greater than zero"):
+    with pytest.raises(ValidationError, match="Duration must be greater than zero"):
         service.find_free_rooms(ORGANIZER, start_time=start, duration_minutes=-30)
 
     # Organizer succeeds
@@ -662,6 +691,13 @@ def test_find_free_rooms_authorization_and_validation():
     # Admin succeeds
     rooms_admin = service.find_free_rooms(ADMIN, start_time=start, duration_minutes=60)
     assert len(rooms_admin) == 2
+
+    # The event being edited does not block its own room
+    busy = repo.events[0]
+    during = busy["start_time"] + timedelta(minutes=10)
+    assert [r["id"] for r in service.find_free_rooms(ORGANIZER, during, 30)] != [r["id"] for r in repo.rooms]
+    own_room_free = service.find_free_rooms(ORGANIZER, during, 30, exclude_event_id=busy["id"])
+    assert [r["id"] for r in own_room_free] == [r["id"] for r in repo.rooms]
 
     # Blocked organizer succeeds (no blocked check for find_free_rooms)
     rooms_blocked_org = service.find_free_rooms(
@@ -1098,3 +1134,121 @@ def test_search_events_fallback_short_words_and_whole_word_matching():
     res_robotics = service.search_events(ACTIVE, "Robotics session")
     assert res_robotics["is_fallback"] is True
     assert [e["id"] for e in res_robotics["events"]] == [2]
+
+
+# ---- Slice 5: the organizer's bell, laptop watchers, announcements ----
+
+ORGANIZER_OF_EVENT = 3
+
+
+def test_AC_35_signing_up_tells_the_organizer_once():
+    """AC-35: signing up gives the organizer one notification."""
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+
+    service.sign_up(ACTIVE, event_id=1)
+
+    assert [(n["user_id"], n["event_id"], n["message"]) for n in repo.notifications] == [
+        (ORGANIZER_OF_EVENT, 1, f"{ACTIVE['email']} signed up for Upcoming Lab on 11 Nov 2026 at 14:00"),
+    ]
+    assert repo.transactions == 1
+
+
+def test_signing_up_for_your_own_event_or_one_without_an_organizer_tells_nobody():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    service.sign_up({**ACTIVE, "id": ORGANIZER_OF_EVENT}, event_id=1)
+    repo.events[0]["organizer_id"] = None
+    service.sign_up({**ACTIVE, "id": 8, "email": "late@example.com"}, event_id=1)
+    assert repo.notifications == []
+
+
+def test_a_refused_sign_up_tells_the_organizer_nothing():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    service.sign_up(ACTIVE, event_id=1)
+    repo.notifications.clear()
+    with pytest.raises(ConflictError):
+        service.sign_up(ACTIVE, event_id=1)
+    assert repo.notifications == []
+
+
+def test_AC_37_only_the_user_who_asked_is_told_when_a_laptop_is_freed():
+    """AC-37: a laptop freed up is announced to the user who asked, and to nobody else."""
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    asker = {**ACTIVE, "id": 11, "email": "asker@example.com"}
+    other = {**ACTIVE, "id": 12, "email": "other@example.com"}
+    canceller = {**ACTIVE, "id": 13, "email": "canceller@example.com"}
+    service.sign_up(canceller, event_id=1, book_equipment=True)
+    assert service.notify_about_equipment(asker, 1) == {"message": "We will tell you when a laptop is free"}
+    repo.notifications.clear()
+
+    service.cancel_reservation(canceller, event_id=1)
+
+    assert [(n["user_id"], n["message"]) for n in repo.notifications] == [
+        (11, "A laptop has become free for Upcoming Lab on 11 Nov 2026 at 14:00"),
+    ]
+    assert repo.watchers == []  # told once, then taken off the list
+    assert other["id"] not in [n["user_id"] for n in repo.notifications]
+
+
+def test_a_cancel_without_a_laptop_does_not_tell_the_watchers():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    service.notify_about_equipment({**ACTIVE, "id": 11}, 1)
+    service.sign_up(ACTIVE, event_id=1)
+    repo.notifications.clear()
+    service.cancel_reservation(ACTIVE, event_id=1)
+    assert repo.notifications == []
+    assert repo.watchers == [(11, 1)]
+
+
+def test_a_watcher_who_cancels_their_own_laptop_is_not_told_about_it():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    service.sign_up(ACTIVE, event_id=1, book_equipment=True)
+    service.notify_about_equipment(ACTIVE, 1)
+    repo.notifications.clear()
+    service.cancel_reservation(ACTIVE, event_id=1)
+    assert repo.notifications == []
+
+
+def test_a_seat_and_a_laptop_freed_together_tell_savers_and_watchers_separately():
+    repo = FakeEventsRepository()
+    repo.events[0]["seats"] = 1
+    service = make_service(repo)
+    service.sign_up(ACTIVE, event_id=1, book_equipment=True)
+    service.save_event({**ACTIVE, "id": 21}, 1)
+    service.notify_about_equipment({**ACTIVE, "id": 22}, 1)
+    repo.notifications.clear()
+    service.cancel_reservation(ACTIVE, event_id=1)
+    assert [(n["user_id"], n["message"].split(": ")[-1].split(" for ")[0]) for n in repo.notifications] == [
+        (21, "a seat has opened up"),
+        (22, "A laptop has become free"),
+    ]
+
+
+def test_asking_about_laptops_needs_a_published_event_and_an_unblocked_account():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    with pytest.raises(NotFoundError):
+        service.notify_about_equipment(ACTIVE, 99)
+    with pytest.raises(BlockedUserError):
+        service.notify_about_equipment(BLOCKED, 1)
+    assert repo.watchers == []
+    service.notify_about_equipment(ACTIVE, 1)
+    service.notify_about_equipment(ACTIVE, 1)
+    assert repo.watchers == [(ACTIVE["id"], 1)]
+    service.stop_notifying_about_equipment(ACTIVE, 1)
+    service.stop_notifying_about_equipment(ACTIVE, 1)  # nothing left to remove, still fine
+    assert repo.watchers == []
+
+
+def test_the_announcements_come_from_the_repository_with_the_current_time():
+    repo = FakeEventsRepository()
+    service = make_service(repo)
+    assert [e["title"] for e in service.get_announcements(ACTIVE)] == ["Upcoming Lab"]
+    repo.events[0]["start_time"] = NOW - timedelta(minutes=1)
+    assert service.get_announcements(ACTIVE) == []
+

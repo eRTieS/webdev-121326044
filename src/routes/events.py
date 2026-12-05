@@ -10,9 +10,11 @@ from src.services.errors import (
     ForbiddenError,
     NotFoundError,
     ServiceError,
+    ValidationError,
 )
-from src.services.events import EventsService
-from src.services.factories import get_events_service
+from src.services.event_management import EventManagementService
+from src.services.events import SOFIA_TZ, EventsService
+from src.services.factories import get_event_management_service, get_events_service
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -21,7 +23,44 @@ ERROR_STATUS = {
     ForbiddenError: status.HTTP_403_FORBIDDEN,
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ConflictError: status.HTTP_409_CONFLICT,
+    ValidationError: status.HTTP_422_UNPROCESSABLE_CONTENT,
 }
+
+
+def http_error(error: ServiceError) -> HTTPException:
+    return HTTPException(status_code=ERROR_STATUS[type(error)], detail=str(error))
+
+
+def with_sofia_zone(data: dict[str, Any]) -> dict[str, Any]:
+    """A time sent without a zone means Europe/Sofia, the way the pages show it."""
+    return {
+        key: value.replace(tzinfo=SOFIA_TZ) if isinstance(value, datetime) and value.tzinfo is None else value
+        for key, value in data.items()
+    }
+
+
+class CreateEventRequest(BaseModel):
+    title: str
+    description: str | None = None
+    room_id: int
+    start_time: datetime
+    duration_minutes: int
+    seats: int | None = None
+    equipment_count: int | None = None
+    reservation_open: datetime | None = None
+    reservation_close: datetime | None = None
+
+
+class UpdateEventRequest(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    room_id: int | None = None
+    start_time: datetime | None = None
+    duration_minutes: int | None = None
+    seats: int | None = None
+    equipment_count: int | None = None
+    reservation_open: datetime | None = None
+    reservation_close: datetime | None = None
 
 
 class UpcomingEventResponse(BaseModel):
@@ -33,6 +72,7 @@ class UpcomingEventResponse(BaseModel):
     duration_minutes: int
     seats: int
     free_seats: int
+    free_equipment: int | None = None
     signed_up: bool
     saved: bool
 
@@ -78,6 +118,7 @@ def get_upcoming_events(
             duration_minutes=e["duration_minutes"],
             seats=e["seats"],
             free_seats=e["free_seats"],
+            free_equipment=e.get("free_equipment"),
             signed_up=bool(e.get("signed_up", False)),
             saved=bool(e.get("saved", False)),
         )
@@ -113,6 +154,7 @@ def search_events(
                 duration_minutes=e["duration_minutes"],
                 seats=e["seats"],
                 free_seats=e["free_seats"],
+                free_equipment=e.get("free_equipment"),
                 signed_up=bool(e.get("signed_up", False)),
                 saved=bool(e.get("saved", False)),
             )
@@ -164,3 +206,112 @@ def save_event(
         return {"message": "Event saved", "saved_event": saved}
     except ServiceError as e:
         raise HTTPException(status_code=ERROR_STATUS[type(e)], detail=str(e))
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_event(
+    body: CreateEventRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.create_event(current_user, with_sofia_zone(body.model_dump(exclude_unset=True)))
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.get("/mine")
+def get_my_events(
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.get_organizer_events(current_user)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.get("/{event_id}")
+def get_event(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    events_service: EventsService = Depends(get_events_service),
+):
+    try:
+        return events_service.get_event_details(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.patch("/{event_id}")
+def update_event(
+    event_id: int,
+    body: UpdateEventRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        data = with_sofia_zone(body.model_dump(exclude_unset=True))
+        return management.update_event(current_user, event_id, data)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.post("/{event_id}/publish")
+def publish_event(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.publish_event(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.post("/{event_id}/cancel")
+def cancel_event(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.cancel_event(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.post("/{event_id}/notify-equipment")
+def notify_about_equipment(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    events_service: EventsService = Depends(get_events_service),
+):
+    try:
+        return events_service.notify_about_equipment(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.delete("/{event_id}/notify-equipment")
+def stop_notifying_about_equipment(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    events_service: EventsService = Depends(get_events_service),
+):
+    try:
+        return events_service.stop_notifying_about_equipment(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.delete("/{event_id}")
+def delete_event(
+    event_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.delete_event(current_user, event_id)
+    except ServiceError as e:
+        raise http_error(e)

@@ -8,6 +8,9 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 DEFAULT_ITERATIONS = 600000
 DEFAULT_SALT_BYTES = 16
+# Stored for an account made through Google: it is not a valid hash, so no password matches it
+NO_PASSWORD = "!"
+GOOGLE_ONLY_MESSAGE = "This email already has an account. Sign in with Google"
 
 
 class AuthenticationError(Exception):
@@ -86,6 +89,8 @@ class AuthService:
 
         existing = self.users_repo.get_user_by_email(clean_email)
         if existing:
+            if existing.get("google_id") and existing["password_hash"] == NO_PASSWORD:
+                raise UserAlreadyExistsError(GOOGLE_ONLY_MESSAGE)
             raise UserAlreadyExistsError("An account with this email already exists")
 
         iters = iterations if iterations is not None else self.default_iterations

@@ -24,3 +24,11 @@ class ModelNetworkError(ModelError):
 
 class ModelInvalidOutputError(ModelError):
     pass
+
+
+class GoogleSignInError(Exception):
+    """Google could not be reached, or refused the code."""
+
+
+class GoogleNotConfiguredError(GoogleSignInError):
+    """GOOGLE_CLIENT_ID or GOOGLE_CLIENT_SECRET is missing."""

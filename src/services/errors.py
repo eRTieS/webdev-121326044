@@ -16,3 +16,7 @@ class ConflictError(ServiceError):
 
 class ForbiddenError(ServiceError):
     pass
+
+
+class ValidationError(ServiceError):
+    """The input is not acceptable (a bad number, an empty title, a bad time window)."""

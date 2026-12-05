@@ -46,6 +46,13 @@ class FakeUsersRepository:
     def get_user_by_id(self, user_id: int):
         return self.users.get(user_id)
 
+    def get_user_by_google_id(self, google_id: str):
+        return next((u for u in self.users.values() if u["google_id"] == google_id), None)
+
+    def set_google_id(self, user_id: int, google_id: str):
+        self.users[user_id]["google_id"] = google_id
+        return self.users[user_id]
+
 
 def test_hash_password_and_verify_password():
     # Use 1000 iterations for test speed
