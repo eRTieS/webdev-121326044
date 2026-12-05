@@ -216,3 +216,26 @@ def test_free_rooms_for_organizers_with_a_zone_less_time(world):
     assert editing.json()[0]["exclude"] == 7
     assert world.client("student").get("/api/rooms/free?start_time=2027-03-01T12:00:00&duration_minutes=60").status_code == 403
     assert world.client("organizer").get("/api/rooms/free?start_time=2027-03-01T12:00:00&duration_minutes=0").status_code == 422
+
+
+def test_admin_creates_renames_and_deletes_a_room_over_http(world):
+    admin = world.client("admin")
+    body = {"name": "Lab 303", "default_seats": 8}
+    created = admin.post("/api/rooms", json=body)
+    assert created.status_code == 201 and created.json()["default_equipment"] == 0
+    room_id = created.json()["id"]
+    assert admin.post("/api/rooms", json=body).status_code == 409
+    assert admin.post("/api/rooms", json={"name": "", "default_seats": 1}).status_code == 422
+    renamed = admin.patch(f"/api/rooms/{room_id}", json={"name": "Lab 304", "default_seats": 9, "default_equipment": 1})
+    assert renamed.status_code == 200 and renamed.json()["name"] == "Lab 304"
+    assert admin.delete(f"/api/rooms/{room_id}").json() == {"message": "Room deleted"}
+    assert admin.delete(f"/api/rooms/{room_id}").status_code == 404
+
+
+def test_only_admins_create_and_delete_rooms_over_http(world):
+    body = {"name": "Lab 303", "default_seats": 8}
+    assert world.client().post("/api/rooms", json=body).status_code == 401
+    assert world.client().delete("/api/rooms/1").status_code == 401
+    for name in ("organizer", "student"):
+        assert world.client(name).post("/api/rooms", json=body).status_code == 403
+        assert world.client(name).delete("/api/rooms/1").status_code == 403

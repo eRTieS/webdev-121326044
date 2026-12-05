@@ -1,4 +1,4 @@
-"""Creating, changing, publishing and cancelling events, and a room's default numbers.
+"""Creating, changing, publishing and cancelling events, and managing rooms.
 
 Every rule is here: who may act, the room overlap check, what happens to registrations
 and equipment bookings when seats or equipment go down, and who is told about it. The
@@ -21,6 +21,9 @@ from src.services.events import format_sofia_time, utc_now
 
 ROOM_BUSY = "This room is already booked at that time"
 TITLE_MAX = 255
+ROOM_NAME_MAX = 100
+ROOM_NAME_TAKEN = "A room with this name already exists"
+ROOM_HAS_EVENTS = "This room has events and cannot be deleted"
 
 
 def cancel_locked_event(events_repo: Any, event: dict[str, Any]) -> None:
@@ -106,20 +109,48 @@ class EventManagementService:
             raise ForbiddenError("Only an admin can see the room defaults")
         return self.rooms_repo.list_rooms()
 
-    def update_room_defaults(
-        self, user: dict[str, Any], room_id: int, data: dict[str, Any]
-    ) -> dict[str, Any]:
-        self._refuse_blocked(user)
-        if user.get("role") != "admin":
-            raise ForbiddenError("Only an admin can change a room's defaults")
+    def create_room(self, user: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+        self._require_room_admin(user, "Only an admin can create a room")
+        name = self._room_name(data.get("name"))
         seats = self._count(data.get("default_seats"), "Seats")
         equipment = self._count(data.get("default_equipment"), "Equipment")
         with self.events_repo.transaction():
+            self._refuse_taken_name(name)
+            room = self.rooms_repo.create_room(name, seats, equipment)
+            if room is None:  # somebody else created it between the check and the insert
+                raise ConflictError(ROOM_NAME_TAKEN)
+        return room
+
+    def update_room_defaults(
+        self, user: dict[str, Any], room_id: int, data: dict[str, Any]
+    ) -> dict[str, Any]:
+        """Edit a room: its default numbers and, if sent, its name. Existing events keep their numbers."""
+        self._require_room_admin(user, "Only an admin can change a room's defaults")
+        seats = self._count(data.get("default_seats"), "Seats")
+        equipment = self._count(data.get("default_equipment"), "Equipment")
+        name = self._room_name(data["name"]) if "name" in data else None
+        with self.events_repo.transaction():
             self.rooms_repo.lock_rooms_for_update([room_id])
-            room = self.rooms_repo.update_room_defaults(room_id, seats, equipment)
+            if name is not None:
+                self._refuse_taken_name(name, own_id=room_id)
+            room = self.rooms_repo.update_room_defaults(room_id, seats, equipment, name)
+            if room == "name_taken":
+                raise ConflictError(ROOM_NAME_TAKEN)
         if room is None:
             raise NotFoundError("Room not found")
         return room
+
+    def delete_room(self, user: dict[str, Any], room_id: int) -> dict[str, str]:
+        """Only a room no event points to can go, past and cancelled events included."""
+        self._require_room_admin(user, "Only an admin can delete a room")
+        with self.events_repo.transaction():
+            self.rooms_repo.lock_rooms_for_update([room_id])
+            if self.rooms_repo.get_room(room_id) is None:
+                raise NotFoundError("Room not found")
+            if self.rooms_repo.room_has_events(room_id):
+                raise ConflictError(ROOM_HAS_EVENTS)
+            self.rooms_repo.delete_room(room_id)
+        return {"message": "Room deleted"}
 
     # ---- creating ----
 
@@ -141,6 +172,7 @@ class EventManagementService:
 
         with self.events_repo.transaction():
             self.rooms_repo.lock_rooms_for_update([room["id"]])
+            self._refuse_deleted_room(room["id"])
             if self.events_repo.check_room_overlap(room["id"], start, duration):
                 raise ConflictError(ROOM_BUSY)
             created = self.events_repo.insert_event(
@@ -221,6 +253,7 @@ class EventManagementService:
             )
             if schedule_changed:
                 self.rooms_repo.lock_rooms_for_update([event["room_id"], room_id])
+                self._refuse_deleted_room(room_id)
                 if self.events_repo.check_room_overlap(room_id, start, duration, exclude_event_id=event_id):
                     raise ConflictError(ROOM_BUSY)
 
@@ -287,6 +320,29 @@ class EventManagementService:
     def _refuse_blocked(self, user: dict[str, Any]) -> None:
         if user.get("is_blocked"):
             raise BlockedUserError("Your account is blocked")
+
+    def _require_room_admin(self, user: dict[str, Any], message: str) -> None:
+        self._refuse_blocked(user)
+        if user.get("role") != "admin":
+            raise ForbiddenError(message)
+
+    def _room_name(self, value: Any) -> str:
+        if not isinstance(value, str) or not value.strip():
+            raise ValidationError("Room name is required")
+        if len(value.strip()) > ROOM_NAME_MAX:
+            raise ValidationError(f"Room name can be {ROOM_NAME_MAX} characters at most")
+        return value.strip()
+
+    def _refuse_taken_name(self, name: str, own_id: int | None = None) -> None:
+        """Names differ by more than capitals, so people and the search can tell rooms apart."""
+        for room in self.rooms_repo.list_rooms():
+            if room["id"] != own_id and room["name"].casefold() == name.casefold():
+                raise ConflictError(ROOM_NAME_TAKEN)
+
+    def _refuse_deleted_room(self, room_id: int) -> None:
+        """Called under the room lock: an admin may have deleted the room since it was read."""
+        if self.rooms_repo.get_room(room_id) is None:
+            raise NotFoundError("Room not found")
 
     def _require_event_manager(self, user: dict[str, Any]) -> None:
         self._refuse_blocked(user)
