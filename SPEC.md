@@ -171,6 +171,27 @@ Screens:
 
 `create_registration_if_seat_free` in `src/data/events.py` is meant to be only SQL, but it counts the seats and the laptops (`taken >= seats`, `taken < equipment_count`) and decides if a person is registered, full or a duplicate. These are business rules, and they belong in `src/services/events.py`. They are in the data layer on purpose: only a locked event row (`SELECT ... FOR UPDATE`) stops two people taking the last seat or the last laptop, so the check and the insert must happen in one transaction. The function returns only a result code (`created_with_equipment`, `full`, `duplicate`, ...) and the service chooses the message for the user. `AGENTS.md` documents this exception. `cancel_registration` in the same file does the same for `was_full` and is not documented there yet.
 
+### Screens and rendering
+
+FastAPI serves `index.html` and `admin.html` as static files; apart from the "no access" page, no screen has data written into its HTML on the server. The screens are those in the UI list below.
+
+| Screen | Rendered | Why | What the user sees while waiting |
+| --- | --- | --- | --- |
+| Sign in and register, with the Google link prompt | Browser (`index.html`) | Switching between sign-in, register and the link prompt (`?google=link`) needs no new page, and a failed attempt shows its message beside the form, with the email still filled in. | Nothing until Alpine has loaded from the CDN, because the whole screen is inside `<template>` tags. Then "Loading..." until `/api/auth/me` answers; if it fails with anything but 401, an error with "Try again". After submit, "Please wait..." on the button. |
+| Main page: announcements, search, upcoming events | Browser (`index.html`) | The list changes with search and filters, and after Sign up, Cancel or Save it is reloaded without losing the search. The seat counts and buttons depend on who is looking. | "Loading upcoming events..." in the list, "Loading announcements..." in the announcements (requested after the events), and "Searching... smart search can take a few seconds." during a search. |
+| Event page | Not a separate screen | Details, free seats and the allowed actions are on each event's card on the main page and in My events, so one list request is enough. | The loading state of the list that holds the card. While an action runs, its buttons are disabled. |
+| My reservations | Not built as a screen | The signed-up events are marked on the main page, with Cancel reservation on the card. There is no list of only reservations and saved events. | Nothing of its own. |
+| Notifications | Browser (`index.html`) | The bell's count and the full list use the same data, so opening the list needs no new page. | "Loading notifications..." while the list is fetched again. |
+| Organizer profile (My events) | Browser (`index.html`) | Publish, Edit and Cancel change one organizer's own list, which is reloaded in place. | "Loading your events..." |
+| Create and edit event | Browser (`index.html`) | The free rooms depend on the start time and duration being typed, and choosing a room fills in its seats and laptops before anything is saved. | The form appears at once. "Loading free rooms..." under the room list. On save the button says "Saving..." and is disabled. |
+| Admin page | Access checked on the server (`src/routes/admin.py`), data rendered in the browser (`admin.html`) | Who may open the page must be decided on the server, because hiding a link protects nothing (AC-32). After a role change, block or delete, only the affected list is reloaded. | Nothing while the server checks the session. Then the headings, and "Loading accounts...", "Loading events..." and "Loading rooms..." once Alpine runs. |
+| "You don't have access to this page" | Server (`NO_ACCESS_PAGE` in `src/routes/admin.py`) | The refusal needs no data or script, and a user who is not an admin gets status 403 and never receives the admin page. | A blank browser tab until the whole answer arrives; there is no loading state. |
+
+Evidence, measured on 2026-12-05 in headless Chromium:
+- Waterfall of the live sign-in screen as deployed then (before the duplicate start-up request was removed), signed out, cache disabled, approximate Slow 4G: `/` 0-629 ms, `style.css` 606-1204 ms, Alpine 609-1279 ms, then two `/api/auth/me` requests from 1295 ms, finished at 1881 ms. Without throttling: 6 requests, 439 ms.
+- Four states of the upcoming events list, on a local container with the API answers faked in the browser: "Loading upcoming events..." (5 s delay), the event card, "No upcoming lab events found", and, offline after Refresh, "Unable to reach the server to load events."
+- On 2026-12-06, after the UI fixes, the loading texts for start-up, events, search, My events, free rooms, notifications and the admin accounts were read in the local app with delayed, faked answers. "Please wait...", "Saving...", "Loading announcements..." and the loading texts for admin events and rooms come from reading the code.
+
 ## Acceptance criteria
 <!-- Every criterion carries an id. A test proves it by naming that id in its title, for example
      test('AC-3 a booking that overlaps another is refused with 409', ...).

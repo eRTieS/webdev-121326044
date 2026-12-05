@@ -251,6 +251,20 @@ Changed by hand: renamed the error to BookingConflict
 - Checkpoints: 350 tests, the 100% gate on `src/services`, 98% overall, and `ex3.mjs` at 18/18. Google is replaced by a fake in the service tests and by `httpx.MockTransport` in the client tests.
 - Decisions to check: a Google-only account stores `!` as its password hash; a blocked person is signed in and sees the block message, as with a password; Google's id is saved only after the password is given, and the request lives in a signed cookie for 10 minutes; the email is taken from Google's userinfo endpoint over TLS, so the id token is not parsed.
 
+## 2026-12-05 · Claude Code: Exercise 4, deployment and readiness
+- Goal: configuration checks, Neon, `/health` and error handling, Dockerfile, coverage gate, the production checks, the screens table, `READINESS.md` and `docs/UI.md`.
+- Delegated: Claude Code wrote the code, and also wrote the screens table in `SPEC.md` (the exercise says the agent may only review it; I told it to write it), `READINESS.md`, the ticks in `docs/UI.md` and this entry. I have not reviewed those texts yet.
+- Checkpoints: 391 tests, CI green on commit 7bbcec2, live `/health` 200.
+- False claims about the deployment: the agent reported none that it found to be false; I have not checked its claims independently. One test script of its own filled the hidden form first and showed a misleading "link request has expired" message; it was rerun on the visible form.
+- Not done: Render rollback, persistence after a redeploy, a live model search.
+
+## 2026-12-06 · Claude Code: UI checklist fixes
+- Goal: meet the seven unticked items in `docs/UI.md`, and make `checks/ex3.mjs` trace AC-46 to AC-49.
+- Delegated: Claude Code changed `src/static/`, the "no access" page in `src/routes/admin.py`, added `# AC-n` comments to `tests/test_health_and_errors_api.py`, and updated `READINESS.md`, the screens table in `SPEC.md` and `docs/UI.md`. I have not reviewed the diff yet.
+- Also changed: removed `x-init="init()"` from both pages, which ran start-up twice.
+- Checkpoints: the checklist measured in headless Chromium, mostly with faked API answers.
+- Went wrong: the earlier health tests named the criteria only as `AC_46`, so `ex3.mjs` did not find them, and the agent had not run that check then.
+
 ## What the agent did that I did not ask for
 I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
 

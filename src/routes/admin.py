@@ -28,9 +28,9 @@ NO_ACCESS_PAGE = """<!DOCTYPE html>
 </head>
 <body>
     <div class="container">
-        <div class="card" style="max-width: 480px; margin: 3rem auto;">
+        <div class="card auth-card">
             <h1>You don't have access to this page</h1>
-            <p style="margin: 1rem 0;">This page is for admins only.</p>
+            <p class="spaced-block">This page is for admins only.</p>
             <a class="btn btn-primary" href="/">Back to the events</a>
         </div>
     </div>

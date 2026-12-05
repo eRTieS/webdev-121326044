@@ -31,6 +31,21 @@
     --color-warning-border: #fcd34d;
 
     --radius: 0.5rem;
+    --radius-pill: 999px;
+
+    --border-width: 1px;
+    --outline-width: 2px;
+    --shadow-card: 0 1px 3px rgba(0, 0, 0, 0.05);
+    --control-height: 2.75rem;
+    --check-size: 1.25rem;
+    --badge-size: 1.4rem;
+    --width-page: 56.25rem;
+    --width-auth: 30rem;
+    --width-field: 11.25rem;
+    --width-column: 14rem;
+    --width-search: 12.5rem;
+    --height-list: 10rem;
+    --height-cards: 16rem;
 }
 
 * {
@@ -48,17 +63,17 @@ body {
 }
 
 .container {
-    max-width: 900px;
+    max-width: var(--width-page);
     margin: 0 auto;
     padding: var(--space-4);
 }
 
 .card {
     background: var(--color-surface);
-    border: 1px solid var(--color-border);
+    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius);
     padding: var(--space-6);
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+    box-shadow: var(--shadow-card);
     margin-bottom: var(--space-5);
 }
 
@@ -97,21 +112,39 @@ label {
     font-size: var(--font-size-sm);
 }
 
-input[type="email"],
-input[type="password"],
-input[type="text"] {
+input:not([type="checkbox"]),
+select {
     width: 100%;
     padding: var(--space-3);
     font-size: var(--font-size-base);
-    border: 1px solid var(--color-border);
+    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius);
-    min-height: 44px;
+    background: var(--color-surface);
+    min-height: var(--control-height);
+}
+
+input[type="checkbox"] {
+    width: var(--check-size);
+    height: var(--check-size);
+}
+
+/* The whole label is the touch target of its checkbox */
+.check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: var(--control-height);
+    margin: 0;
+    cursor: pointer;
+    font-size: var(--font-size-sm);
+    font-weight: normal;
 }
 
 input:focus-visible,
+select:focus-visible,
 button:focus-visible {
-    outline: 2px solid var(--color-primary);
-    outline-offset: 2px;
+    outline: var(--outline-width) solid var(--color-primary);
+    outline-offset: var(--outline-width);
 }
 
 .btn {
@@ -122,9 +155,9 @@ button:focus-visible {
     font-size: var(--font-size-base);
     font-weight: 600;
     border-radius: var(--radius);
-    border: 1px solid transparent;
+    border: var(--border-width) solid transparent;
     cursor: pointer;
-    min-height: 44px;
+    min-height: var(--control-height);
     transition: background-color 0.15s ease;
 }
 
@@ -172,19 +205,19 @@ button:focus-visible {
 .banner-error {
     background-color: var(--color-error-bg);
     color: var(--color-error-text);
-    border: 1px solid var(--color-error-border);
+    border: var(--border-width) solid var(--color-error-border);
 }
 
 .banner-success {
     background-color: var(--color-success-bg);
     color: var(--color-success-text);
-    border: 1px solid var(--color-success-border);
+    border: var(--border-width) solid var(--color-success-border);
 }
 
 .banner-warning {
     background-color: var(--color-warning-bg);
     color: var(--color-warning-text);
-    border: 1px solid var(--color-warning-border);
+    border: var(--border-width) solid var(--color-warning-border);
 }
 
 .helper-text {
@@ -203,12 +236,12 @@ button:focus-visible {
 .switch-tab button {
     flex: 1;
     padding: var(--space-2);
-    border: 1px solid var(--color-border);
+    border: var(--border-width) solid var(--color-border);
     background: #f1f5f9;
     cursor: pointer;
     border-radius: var(--radius);
     font-weight: 500;
-    min-height: 44px;
+    min-height: var(--control-height);
 }
 
 .switch-tab button.active {
@@ -226,7 +259,7 @@ button:focus-visible {
 
 .event-card {
     background: var(--color-surface);
-    border: 1px solid var(--color-border);
+    border: var(--border-width) solid var(--color-border);
     border-radius: var(--radius);
     padding: var(--space-5);
     display: flex;
@@ -279,7 +312,7 @@ button:focus-visible {
 
 .form-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(var(--width-column), 1fr));
     gap: var(--space-4);
 }
 
@@ -302,10 +335,10 @@ button:focus-visible {
 
 .bell-count {
     display: inline-block;
-    min-width: 1.4rem;
+    min-width: var(--badge-size);
     margin-left: var(--space-2);
     padding: 0 var(--space-1);
-    border-radius: 999px;
+    border-radius: var(--radius-pill);
     background: var(--color-primary);
     color: #ffffff;
     font-size: var(--font-size-sm);
@@ -322,7 +355,7 @@ button:focus-visible {
 .announcements li,
 .notification-list li {
     padding: var(--space-3) 0;
-    border-bottom: 1px solid var(--color-border);
+    border-bottom: var(--border-width) solid var(--color-border);
 }
 
 .notification-list small {
@@ -334,4 +367,114 @@ button:focus-visible {
     text-align: center;
     color: var(--color-text-muted);
     margin: var(--space-3) 0;
+}
+
+/* A list keeps this room while it loads, so the content below it does not jump */
+.list-region {
+    min-height: var(--height-list);
+}
+
+.cards-region {
+    min-height: var(--height-cards);
+}
+
+.muted {
+    color: var(--color-text-muted);
+}
+
+.description {
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+}
+
+.spaced-top {
+    margin-top: var(--space-1);
+}
+
+.spaced-block {
+    margin: var(--space-4) 0;
+}
+
+.flush {
+    margin-bottom: 0;
+}
+
+.tight {
+    margin-bottom: var(--space-3);
+}
+
+.row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+}
+
+.row-center {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.event-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-2);
+}
+
+.search-input {
+    flex: 1;
+    min-width: var(--width-search);
+}
+
+.banner-after {
+    margin-top: var(--space-3);
+    margin-bottom: 0;
+}
+
+.filters {
+    margin-top: var(--space-4);
+    padding-top: var(--space-4);
+    border-top: var(--border-width) solid var(--color-border);
+}
+
+.filters h3 {
+    font-size: var(--font-size-base);
+    margin-bottom: var(--space-3);
+}
+
+.filter-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(var(--width-field), 1fr));
+    gap: var(--space-3);
+}
+
+.filter-extra {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    margin-top: var(--space-3);
+}
+
+.auth-card {
+    max-width: var(--width-auth);
+    margin: var(--space-7) auto;
+}
+
+.subtitle {
+    color: var(--color-text-muted);
+    margin-bottom: var(--space-5);
+}
+
+.btn-block {
+    width: 100%;
+    text-align: center;
+}
+
+/* The date and time field must show its whole value on a narrow screen */
+input[type="datetime-local"] {
+    padding: var(--space-3) var(--space-2);
+    font-size: var(--font-size-sm);
 }

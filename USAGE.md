@@ -17,6 +17,7 @@ One row per agent session. In Gemini CLI, type `/stats` before you quit and copy
 | 2026-12-04 | Gemini CLI, gemini-3.8-flash (main), second `/stats` of the same session id | 33,030,999 (22,300,842 from cache) | 70,904 | | $9.986 |
 | 2026-12-04 | Gemini CLI, gemini-3.5-flash-lite (utility router + summarizer), second `/stats` | 52,019 | 1,046 | | $0.018 |
 | 2026-12-04 | Gemini CLI, gemini-3-flash-preview (loop detector), second `/stats` | 6,435 | 120 | | $0.004 |
+| 2026-12-05 | Claude Code, claude-sonnet-5-5, Exercise 4 (main session transcript up to writing the report; subagents not counted) | 24,238,661 (23,780,357 from cache) | 146,615 | | not computed |
 
 Prices used: Gemini Developer API, paid standard tier (ai.google.dev/gemini-api/docs/pricing, 2026-10-14): Gemini 3.8 Flash $0.75 input / $3.75 output per 1M tokens (introductory rate until 2026-12-31), Gemini 3.5 Flash-Lite $0.30 / $2.50; output includes thinking tokens.
 

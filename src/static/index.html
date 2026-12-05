@@ -8,16 +8,28 @@
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
 <body>
-    <div class="container" x-data="labApp()" x-init="init()">
+    <div class="container" x-data="labApp()">
+        <!-- Start-up: until the server says who is signed in, neither screen is the right one -->
+        <template x-if="starting">
+            <div class="card auth-card"><div class="empty-state" role="status"><p>Loading...</p></div></div>
+        </template>
+        <template x-if="!starting && startError">
+            <div class="card auth-card">
+                <h1>Lab Booking</h1>
+                <div class="banner banner-error" role="alert" x-text="startError"></div>
+                <button class="btn btn-primary btn-block" @click="init()">Try again</button>
+            </div>
+        </template>
+
         <!-- Authenticated View -->
-        <template x-if="user">
+        <template x-if="!starting && !startError && user">
             <div>
                 <!-- Top Header Card -->
                 <div class="card">
                     <div class="header-bar">
                         <div>
                             <h1>Lab Booking System</h1>
-                            <p style="color: var(--color-text-muted);">
+                            <p class="muted">
                                 Signed in as <strong x-text="user.email"></strong> (<span x-text="user.role"></span>)
                             </p>
                         </div>
@@ -34,7 +46,7 @@
                     <template x-if="user.is_blocked">
                         <div class="banner banner-warning">
                             <strong>Your account is blocked</strong>
-                            <p style="margin-top: 0.25rem;">You can browse upcoming events, but signing up and saving events are disabled.</p>
+                            <p class="spaced-top">You can browse upcoming events, but signing up and saving events are disabled.</p>
                         </div>
                     </template>
 
@@ -61,29 +73,31 @@
                 <!-- Announcements: newly published events, newest first, until they start (AC-38) -->
                 <div class="card">
                     <h2>New events</h2>
-                    <template x-if="announcementsLoading"><div class="empty-state"><p>Loading announcements...</p></div></template>
-                    <template x-if="!announcementsLoading && announcementsError"><div class="banner banner-error" x-text="announcementsError"></div></template>
-                    <template x-if="!announcementsLoading && !announcementsError && announcements.length === 0">
-                        <div class="empty-state"><p>No new events right now.</p></div>
-                    </template>
-                    <template x-if="!announcementsLoading && !announcementsError && announcements.length > 0">
-                        <ul class="announcements">
-                            <template x-for="item in announcements" :key="item.id">
-                                <li>
-                                    <strong x-text="item.title"></strong>
-                                    <span x-text="` in ${item.room_name}, ${formatTime(item.start_time)}`"></span>
-                                </li>
-                            </template>
-                        </ul>
-                    </template>
+                    <div class="list-region">
+                        <template x-if="announcementsLoading"><div class="empty-state"><p>Loading announcements...</p></div></template>
+                        <template x-if="!announcementsLoading && announcementsError"><div class="banner banner-error" x-text="announcementsError"></div></template>
+                        <template x-if="!announcementsLoading && !announcementsError && announcements.length === 0">
+                            <div class="empty-state"><p>No new events right now. Newly published events appear here.</p></div>
+                        </template>
+                        <template x-if="!announcementsLoading && !announcementsError && announcements.length > 0">
+                            <ul class="announcements">
+                                <template x-for="item in announcements" :key="item.id">
+                                    <li>
+                                        <strong x-text="item.title"></strong>
+                                        <span x-text="` in ${item.room_name}, ${formatTime(item.start_time)}`"></span>
+                                    </li>
+                                </template>
+                            </ul>
+                        </template>
+                    </div>
                 </div>
 
                 <!-- Search and Suggested Filters Section -->
                 <div class="card">
                     <form @submit.prevent="submitSearch">
-                        <div class="form-group" style="margin-bottom: 0;">
+                        <div class="form-group flush">
                             <label for="search-input">Search Events</label>
-                            <div style="display: flex; gap: var(--space-2); flex-wrap: wrap;">
+                            <div class="row">
                                 <input
                                     id="search-input"
                                     type="text"
@@ -91,7 +105,7 @@
                                     x-model="searchQuery"
                                     placeholder="e.g. laptop lab on Thursday afternoon"
                                     :disabled="searchLoading || eventsLoading"
-                                    style="flex: 1; min-width: 200px;"
+                                    class="search-input"
                                 >
                                 <button
                                     type="submit"
@@ -114,16 +128,17 @@
                     </form>
 
                     <!-- Search Error Banner -->
-                    <div x-show="searchError" class="banner banner-error" style="margin-top: var(--space-3); margin-bottom: 0;" x-text="searchError"></div>
+                    <div x-show="searchError" class="banner banner-error banner-after" x-text="searchError"></div>
 
                     <!-- Fallback Warning Banner -->
-                    <div x-show="fallbackMessage" class="banner banner-warning" style="margin-top: var(--space-3); margin-bottom: 0;" x-text="fallbackMessage"></div>
+                    <div x-show="fallbackMessage && !searchLoading" class="banner banner-warning banner-after" x-text="fallbackMessage"></div>
+                    <p class="hint" role="status" x-show="searchLoading">Searching... smart search can take a few seconds.</p>
 
                     <!-- Suggested Filters Area -->
-                    <div x-show="showFilters" style="margin-top: var(--space-4); padding-top: var(--space-4); border-top: 1px solid var(--color-border);">
-                        <h3 style="font-size: var(--font-size-base); margin-bottom: var(--space-3);">Suggested filters</h3>
-                        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-3);">
-                            <div class="form-group" style="margin-bottom: 0;">
+                    <div x-show="showFilters" class="filters">
+                        <h3>Suggested filters</h3>
+                        <div class="filter-grid">
+                            <div class="form-group flush">
                                 <label for="filter-date-from">Date from</label>
                                 <input
                                     id="filter-date-from"
@@ -131,11 +146,10 @@
                                     x-model="filterDateFrom"
                                     @change="applyFilters"
                                     :disabled="eventsLoading"
-                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);"
                                 >
                             </div>
 
-                            <div class="form-group" style="margin-bottom: 0;">
+                            <div class="form-group flush">
                                 <label for="filter-date-to">Date to</label>
                                 <input
                                     id="filter-date-to"
@@ -143,18 +157,16 @@
                                     x-model="filterDateTo"
                                     @change="applyFilters"
                                     :disabled="eventsLoading"
-                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface);"
                                 >
                             </div>
 
-                            <div class="form-group" style="margin-bottom: 0;">
+                            <div class="form-group flush">
                                 <label for="filter-room">Room</label>
                                 <select
                                     id="filter-room"
                                     x-model="filterRoom"
                                     @change="applyFilters"
                                     :disabled="eventsLoading"
-                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--font-size-base);"
                                 >
                                     <option value="">Any room</option>
                                     <template x-for="r in roomNames" :key="r">
@@ -163,14 +175,13 @@
                                 </select>
                             </div>
 
-                            <div class="form-group" style="margin-bottom: 0;">
+                            <div class="form-group flush">
                                 <label for="filter-time-of-day">Time of day</label>
                                 <select
                                     id="filter-time-of-day"
                                     x-model="filterTimeOfDay"
                                     @change="applyFilters"
                                     :disabled="eventsLoading"
-                                    style="width: 100%; min-height: 44px; padding: var(--space-2); border: 1px solid var(--color-border); border-radius: var(--radius); background: var(--color-surface); font-size: var(--font-size-base);"
                                 >
                                     <option value="">Any</option>
                                     <option value="morning">Morning</option>
@@ -180,8 +191,8 @@
                             </div>
                         </div>
 
-                        <div style="margin-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3);">
-                            <div class="form-group" style="margin-bottom: 0;">
+                        <div class="filter-extra">
+                            <div class="form-group flush">
                                 <label for="filter-keywords">Keywords (separated by commas)</label>
                                 <input
                                     id="filter-keywords"
@@ -194,7 +205,7 @@
                             </div>
 
                             <div>
-                                <label for="filter-needs-equipment" style="display: inline-flex; align-items: center; gap: var(--space-2); cursor: pointer; font-weight: normal; font-size: var(--font-size-sm);">
+                                <label for="filter-needs-equipment" class="check">
                                     <input
                                         id="filter-needs-equipment"
                                         type="checkbox"
@@ -217,79 +228,81 @@
                     </div>
 
                     <!-- 1. Loading State -->
-                    <template x-if="eventsLoading">
-                        <div class="empty-state">
-                            <p>Loading upcoming events...</p>
-                        </div>
-                    </template>
+                    <div class="cards-region">
+                        <template x-if="eventsLoading">
+                            <div class="empty-state">
+                                <p>Loading upcoming events...</p>
+                            </div>
+                        </template>
 
-                    <!-- 2. Error State -->
-                    <template x-if="!eventsLoading && eventsError">
-                        <div class="banner banner-error" x-text="eventsError"></div>
-                    </template>
+                        <!-- 2. Error State -->
+                        <template x-if="!eventsLoading && eventsError">
+                            <div class="banner banner-error" x-text="eventsError"></div>
+                        </template>
 
-                    <!-- 3. Empty State -->
-                    <template x-if="!eventsLoading && !eventsError && events.length === 0">
-                        <div class="empty-state">
-                            <h3>No upcoming lab events found</h3>
-                            <p>There are currently no scheduled lab sessions open for booking. Please check back later.</p>
-                        </div>
-                    </template>
+                        <!-- 3. Empty State -->
+                        <template x-if="!eventsLoading && !eventsError && events.length === 0">
+                            <div class="empty-state">
+                                <h3 x-text="activeSearchMode ? 'No events match your search' : 'No upcoming lab events found'"></h3>
+                                <p x-text="activeSearchMode ? 'Change the search or the filters, or press Clear search.' : 'There are currently no scheduled lab sessions open for booking. Please check back later.'"></p>
+                            </div>
+                        </template>
 
-                    <!-- 4. Success / List State -->
-                    <template x-if="!eventsLoading && !eventsError && events.length > 0">
-                        <div class="events-grid">
-                            <template x-for="event in events" :key="event.id">
-                                <div class="event-card">
-                                    <div style="display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 0.5rem;">
-                                        <h3 x-text="event.title"></h3>
-                                        <span class="badge badge-seats" x-text="`${event.free_seats} free seats`"></span>
-                                    </div>
-
-                                    <div class="event-meta">
-                                        <span><strong>Room:</strong> <span x-text="event.room_name"></span></span>
-                                        <span><strong>Start:</strong> <span x-text="formatTime(event.start_time)"></span></span>
-                                        <span><strong>Duration:</strong> <span x-text="`${event.duration_minutes} min`"></span></span>
-                                        <span><strong>Total seats:</strong> <span x-text="event.seats"></span></span>
-                                    </div>
-
-                                    <p x-show="event.description" x-text="event.description" style="color: var(--color-text-muted); font-size: var(--font-size-sm);"></p>
-
-                                    <!-- Blocked user: no actions, only the existing block message (AC-5) -->
-                                    <template x-if="!user.is_blocked">
-                                        <div class="event-actions" style="align-items: center; flex-wrap: wrap;">
-                                            <!-- signed up: "Cancel reservation" (DELETE /api/events/{id}/register), and no Save -->
-                                            <template x-if="event.signed_up">
-                                                <button class="btn btn-secondary" @click="cancelReservation(event.id)" :disabled="actionLoading === event.id">
-                                                    Cancel reservation
-                                                </button>
-                                            </template>
-
-                                            <!-- not signed up: "Sign up" with a "Request a laptop" checkbox, and "Save" ("Saved" when saved is true) -->
-                                            <template x-if="!event.signed_up">
-                                                <div style="display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;">
-                                                    <button class="btn btn-primary" @click="signUpForEvent(event.id)" :disabled="actionLoading === event.id">
-                                                        Sign up
-                                                    </button>
-                                                    <label :for="'equip-' + event.id" style="display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer; font-size: var(--font-size-sm); font-weight: normal;">
-                                                        <input :id="'equip-' + event.id" type="checkbox" x-model="equipmentRequests[event.id]" :disabled="actionLoading === event.id">
-                                                        <span>Request a laptop</span>
-                                                    </label>
-                                                    <button class="btn btn-outline" @click="saveEvent(event.id)" :disabled="actionLoading === event.id" x-text="event.saved ? 'Saved' : 'Save'">
-                                                    </button>
-                                                    <template x-if="event.free_equipment === 0">
-                                                        <button class="btn btn-outline" @click="notifyAboutEquipment(event.id)" :disabled="actionLoading === event.id">
-                                                            Notify me about equipment
-                                                        </button>
-                                                    </template>
-                                                </div>
-                                            </template>
+                        <!-- 4. Success / List State -->
+                        <template x-if="!eventsLoading && !eventsError && events.length > 0">
+                            <div class="events-grid">
+                                <template x-for="event in events" :key="event.id">
+                                    <div class="event-card">
+                                        <div class="event-head">
+                                            <h3 x-text="event.title"></h3>
+                                            <span class="badge badge-seats" x-text="`${event.free_seats} free seats`"></span>
                                         </div>
-                                    </template>
-                                </div>
-                            </template>
-                        </div>
-                    </template>
+
+                                        <div class="event-meta">
+                                            <span><strong>Room:</strong> <span x-text="event.room_name"></span></span>
+                                            <span><strong>Start:</strong> <span x-text="formatTime(event.start_time)"></span></span>
+                                            <span><strong>Duration:</strong> <span x-text="`${event.duration_minutes} min`"></span></span>
+                                            <span><strong>Total seats:</strong> <span x-text="event.seats"></span></span>
+                                        </div>
+
+                                        <p class="description" x-show="event.description" x-text="event.description"></p>
+
+                                        <!-- Blocked user: no actions, only the existing block message (AC-5) -->
+                                        <template x-if="!user.is_blocked">
+                                            <div class="event-actions row-center">
+                                                <!-- signed up: "Cancel reservation" (DELETE /api/events/{id}/register), and no Save -->
+                                                <template x-if="event.signed_up">
+                                                    <button class="btn btn-secondary" @click="cancelReservation(event.id)" :disabled="actionLoading === event.id">
+                                                        Cancel reservation
+                                                    </button>
+                                                </template>
+
+                                                <!-- not signed up: "Sign up" with a "Request a laptop" checkbox, and "Save" ("Saved" when saved is true) -->
+                                                <template x-if="!event.signed_up">
+                                                    <div class="row-center">
+                                                        <button class="btn btn-primary" @click="signUpForEvent(event.id)" :disabled="actionLoading === event.id">
+                                                            Sign up
+                                                        </button>
+                                                        <label :for="'equip-' + event.id" class="check">
+                                                            <input :id="'equip-' + event.id" type="checkbox" x-model="equipmentRequests[event.id]" :disabled="actionLoading === event.id">
+                                                            <span>Request a laptop</span>
+                                                        </label>
+                                                        <button class="btn btn-outline" @click="saveEvent(event.id)" :disabled="actionLoading === event.id" x-text="event.saved ? 'Saved' : 'Save'">
+                                                        </button>
+                                                        <template x-if="event.free_equipment === 0">
+                                                            <button class="btn btn-outline" @click="notifyAboutEquipment(event.id)" :disabled="actionLoading === event.id">
+                                                                Notify me about equipment
+                                                            </button>
+                                                        </template>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
                 </div>
                 </div>
                 </template>
@@ -301,41 +314,43 @@
                             <h2>My events</h2>
                             <button class="btn btn-secondary" @click="loadMine()" :disabled="mineLoading">Refresh</button>
                         </div>
-                        <template x-if="mineLoading"><div class="empty-state"><p>Loading your events...</p></div></template>
-                        <template x-if="!mineLoading && mineError"><div class="banner banner-error" x-text="mineError"></div></template>
-                        <template x-if="!mineLoading && !mineError && myEvents.length === 0">
-                            <div class="empty-state">
-                                <h3>You have no events yet</h3>
-                                <p>Use "Create event" to book a room.</p>
-                            </div>
-                        </template>
-                        <template x-if="!mineLoading && !mineError && myEvents.length > 0">
-                            <div class="events-grid">
-                                <template x-for="event in myEvents" :key="event.id">
-                                    <div class="event-card">
-                                        <div class="header-bar">
-                                            <h3 x-text="event.title"></h3>
-                                            <span class="badge" :class="statusBadgeClass(event.status)" x-text="statusLabel(event.status)"></span>
-                                        </div>
-                                        <div class="event-meta">
-                                            <span><strong>Start:</strong> <span x-text="formatTime(event.start_time)"></span></span>
-                                            <span><strong>Duration:</strong> <span x-text="`${event.duration_minutes} min`"></span></span>
-                                            <span><strong>Seats:</strong> <span x-text="event.seats"></span></span>
-                                            <span><strong>Laptops:</strong> <span x-text="event.equipment_count"></span></span>
-                                        </div>
-                                        <template x-if="event.status !== 'cancelled' && !user.is_blocked">
-                                            <div class="event-actions">
-                                                <button class="btn btn-secondary" @click="startEdit(event)" :disabled="actionLoading === event.id">Edit</button>
-                                                <template x-if="event.status === 'draft'">
-                                                    <button class="btn btn-primary" @click="publishEvent(event.id)" :disabled="actionLoading === event.id">Publish</button>
-                                                </template>
-                                                <button class="btn btn-outline" @click="cancelEvent(event)" :disabled="actionLoading === event.id">Cancel event</button>
+                        <div class="cards-region">
+                            <template x-if="mineLoading"><div class="empty-state"><p>Loading your events...</p></div></template>
+                            <template x-if="!mineLoading && mineError"><div class="banner banner-error" x-text="mineError"></div></template>
+                            <template x-if="!mineLoading && !mineError && myEvents.length === 0">
+                                <div class="empty-state">
+                                    <h3>You have no events yet</h3>
+                                    <p>Use "Create event" to book a room.</p>
+                                </div>
+                            </template>
+                            <template x-if="!mineLoading && !mineError && myEvents.length > 0">
+                                <div class="events-grid">
+                                    <template x-for="event in myEvents" :key="event.id">
+                                        <div class="event-card">
+                                            <div class="header-bar">
+                                                <h3 x-text="event.title"></h3>
+                                                <span class="badge" :class="statusBadgeClass(event.status)" x-text="statusLabel(event.status)"></span>
                                             </div>
-                                        </template>
-                                    </div>
-                                </template>
-                            </div>
-                        </template>
+                                            <div class="event-meta">
+                                                <span><strong>Start:</strong> <span x-text="formatTime(event.start_time)"></span></span>
+                                                <span><strong>Duration:</strong> <span x-text="`${event.duration_minutes} min`"></span></span>
+                                                <span><strong>Seats:</strong> <span x-text="event.seats"></span></span>
+                                                <span><strong>Laptops:</strong> <span x-text="event.equipment_count"></span></span>
+                                            </div>
+                                            <template x-if="event.status !== 'cancelled' && !user.is_blocked">
+                                                <div class="event-actions">
+                                                    <button class="btn btn-secondary" @click="startEdit(event)" :disabled="actionLoading === event.id">Edit</button>
+                                                    <template x-if="event.status === 'draft'">
+                                                        <button class="btn btn-primary" @click="publishEvent(event.id)" :disabled="actionLoading === event.id">Publish</button>
+                                                    </template>
+                                                    <button class="btn btn-outline" @click="cancelEvent(event)" :disabled="actionLoading === event.id">Cancel event</button>
+                                                </div>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </template>
+                        </div>
                     </div>
                 </template>
 
@@ -349,21 +364,23 @@
                                 <button class="btn btn-secondary" @click="showEvents()">Back to the events</button>
                             </div>
                         </div>
-                        <template x-if="notificationsLoading"><div class="empty-state"><p>Loading notifications...</p></div></template>
-                        <template x-if="!notificationsLoading && notificationsError"><div class="banner banner-error" x-text="notificationsError"></div></template>
-                        <template x-if="!notificationsLoading && !notificationsError && notifications.length === 0">
-                            <div class="empty-state"><h3>No notifications yet</h3><p>Changes to your events and reservations show up here.</p></div>
-                        </template>
-                        <template x-if="!notificationsLoading && !notificationsError && notifications.length > 0">
-                            <ul class="notification-list">
-                                <template x-for="note in notifications" :key="note.id">
-                                    <li>
-                                        <span x-text="note.message"></span>
-                                        <small x-text="formatTime(note.created_at)"></small>
-                                    </li>
-                                </template>
-                            </ul>
-                        </template>
+                        <div class="list-region">
+                            <template x-if="notificationsLoading"><div class="empty-state"><p>Loading notifications...</p></div></template>
+                            <template x-if="!notificationsLoading && notificationsError"><div class="banner banner-error" x-text="notificationsError"></div></template>
+                            <template x-if="!notificationsLoading && !notificationsError && notifications.length === 0">
+                                <div class="empty-state"><h3>No notifications yet</h3><p>Changes to your events and reservations show up here.</p></div>
+                            </template>
+                            <template x-if="!notificationsLoading && !notificationsError && notifications.length > 0">
+                                <ul class="notification-list">
+                                    <template x-for="note in notifications" :key="note.id">
+                                        <li>
+                                            <span x-text="note.message"></span>
+                                            <small x-text="formatTime(note.created_at)"></small>
+                                        </li>
+                                    </template>
+                                </ul>
+                            </template>
+                        </div>
                     </div>
                 </template>
 
@@ -399,6 +416,9 @@
                                     </template>
                                 </select>
                                 <p class="hint" x-show="roomsError" x-text="roomsError"></p>
+                                <p class="hint" role="status" x-show="freeRoomsLoading">Loading free rooms...</p>
+                                <p class="hint" x-show="!freeRoomsLoading && !roomsError && !(form.start && form.duration > 0)">Enter a start time and a duration to see the free rooms.</p>
+                                <p class="hint" x-show="!freeRoomsLoading && !roomsError && form.start && form.duration > 0 && freeRooms.length === 0">No room is free at this time. Try another time or duration.</p>
                                 <p class="hint" x-show="editingId">The current room stays selected while it is free at the chosen time. Choosing another room fills in that room's seats and laptops, which you can change below.</p>
                             </div>
                             <div class="form-row">
@@ -435,10 +455,10 @@
         </template>
 
         <!-- Unauthenticated View: Sign in / Register Form -->
-        <template x-if="!user">
-            <div class="card" style="max-width: 480px; margin: 3rem auto;">
+        <template x-if="!starting && !startError && !user">
+            <div class="card auth-card">
                 <h1>Lab Booking</h1>
-                <p style="color: var(--color-text-muted); margin-bottom: 1.5rem;">Technical University Lab Booking</p>
+                <p class="subtitle">Technical University Lab Booking</p>
 
                 <div class="switch-tab">
                     <button type="button" :class="{ 'active': mode === 'login' }" @click="setMode('login')">Sign In</button>
@@ -454,7 +474,7 @@
                         <label for="link-password">Password</label>
                         <input id="link-password" type="password" x-model="password" autocomplete="current-password">
                     </div>
-                    <button type="submit" class="btn btn-primary" style="width: 100%;" :disabled="loading">Connect Google</button>
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">Connect Google</button>
                 </form>
 
                 <form x-show="!linking" @submit.prevent="submitAuthForm">
@@ -468,14 +488,14 @@
                         <input id="password" type="password" x-model="password" required autocomplete="current-password" placeholder="At least 8 characters">
                     </div>
 
-                    <button type="submit" class="btn btn-primary" style="width: 100%;" :disabled="loading">
+                    <button type="submit" class="btn btn-primary btn-block" :disabled="loading">
                         <span x-show="!loading" x-text="mode === 'login' ? 'Sign In' : 'Create Account'"></span>
                         <span x-show="loading">Please wait...</span>
                     </button>
                 </form>
 
                 <div class="or-divider"><span>or</span></div>
-                <a class="btn btn-secondary" style="width: 100%; text-align: center;" href="/api/auth/google/login">Sign in with Google</a>
+                <a class="btn btn-secondary btn-block" href="/api/auth/google/login">Sign in with Google</a>
 
                 <p class="helper-text">Forgot your password? Ask an admin to reset it</p>
             </div>
@@ -490,6 +510,8 @@
                 email: '',
                 password: '',
                 user: null,
+                starting: true,
+                startError: '',
                 loading: false,
                 errorMessage: '',
                 successMessage: '',
@@ -500,7 +522,7 @@
                 notificationsError: '',
                 seenAt: 0,
                 announcements: [],
-                announcementsLoading: false,
+                announcementsLoading: true,
                 announcementsError: '',
                 myEvents: [],
                 mineLoading: false,
@@ -509,6 +531,7 @@
                 editingRoomId: null,
                 freeRooms: [],
                 roomsError: '',
+                freeRoomsLoading: false,
                 formError: '',
                 formSaving: false,
                 form: { title: '', description: '', start: '', duration: 90, roomId: '', seats: 0, equipment: 0, reservationOpen: '', reservationClose: '' },
@@ -536,19 +559,26 @@
                 filterKeywords: '',
 
                 async init() {
-                    this.loading = true;
+                    this.starting = true;
+                    this.startError = '';
                     this.linking = new URLSearchParams(window.location.search).get('google') === 'link';
                     try {
                         const res = await fetch('/api/auth/me');
                         if (res.ok) {
                             this.user = await res.json();
+                            this.eventsLoading = true;
+                            this.announcementsLoading = true;
+                            this.starting = false;
                             await this.fetchEvents();
                             await this.loadExtras();
+                        } else if (res.status !== 401) {
+                            const data = await res.json().catch(() => ({}));
+                            this.startError = typeof data.detail === 'string' ? data.detail : 'Something went wrong. Please try again.';
                         }
                     } catch (e) {
-                        // Unauthenticated
+                        this.startError = 'Unable to reach the server. Check your connection and try again.';
                     } finally {
-                        this.loading = false;
+                        this.starting = false;
                     }
                 },
 
@@ -998,6 +1028,7 @@
                         this.freeRooms = [];
                         return;
                     }
+                    this.freeRoomsLoading = true;
                     try {
                         const qs = new URLSearchParams({ start_time: this.form.start, duration_minutes: String(this.form.duration) });
                         if (this.editingId) qs.set('exclude_event_id', String(this.editingId));
@@ -1019,6 +1050,8 @@
                         this.freeRooms = [];
                         this.form.roomId = '';
                         this.roomsError = 'Unable to reach the server to load rooms.';
+                    } finally {
+                        this.freeRoomsLoading = false;
                     }
                 },
 
