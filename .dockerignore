@@ -1,0 +1,11 @@
+**/node_modules
+**/.env*
+.git
+tests
+pytest.ini
+**/.pytest_cache
+**/.coverage
+mcp-server/check.mjs
+.claude
+.mcp.json
+.neon

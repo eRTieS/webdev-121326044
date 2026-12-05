@@ -12,7 +12,8 @@ See `SPEC.md` for goals, non-goals and acceptance criteria.
 <!-- How to install, run, test. Keep these exact and working. -->
 Run everything from the repository root. Settings come from `.env.local` (local development: the local PostgreSQL) and then `.env` (Neon connection strings, written by `neon env pull --file .env -s postgres`, plus the other secrets); copy `.env.example` as a guide. Exported variables win over both, and `.env.local` wins over `.env`. `DATABASE_URL` and `SESSION_SECRET` have no defaults, and the app refuses to start without them.
 
-- Install: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt`
+- Install: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements-dev.txt` (`requirements.txt` holds only what the running app needs; test tools go in `requirements-dev.txt`)
+- Docker: `docker build -t labbooking .`, then `docker run -p 8000:8000 -e DATABASE_URL -e SESSION_SECRET labbooking` (the image holds no `.env` files; it listens on `PORT`, 8000 by default)
 - Database, local machine (PostgreSQL 18 installed and running): once, `sudo -u postgres createuser --createdb "$USER" && createdb labbooking && createdb labbooking_test`. The server's socket is in `/tmp` but psycopg looks in `/var/run/postgresql`, so name it: `DATABASE_URL=postgresql:///labbooking?host=/tmp` and `TEST_DATABASE_URL=postgresql:///labbooking_test?host=/tmp`
 - Database, codespace: `docker run -d --name labdb -p 5432:5432 -e POSTGRES_PASSWORD="$PGPASSWORD" postgres:18`, then set `DATABASE_URL` to point at it
 - Migrate: `python -m src.data.migrate` (applies the files in `migrations/` that have not run yet; with `.env.local` present this is the local database; without it, the Neon `production` branch over `DATABASE_URL_UNPOOLED`)
