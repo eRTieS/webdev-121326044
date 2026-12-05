@@ -395,7 +395,7 @@
                                 <select id="ev-room" x-model.number="form.roomId" @change="applyRoomDefaults()" required>
                                     <option value="">Choose a free room</option>
                                     <template x-for="room in freeRooms" :key="room.id">
-                                        <option :value="room.id" x-text="`${room.name} (${room.default_seats} seats, ${room.default_equipment} laptops)`"></option>
+                                        <option :value="room.id" :selected="room.id === form.roomId" x-text="`${room.name} (${room.default_seats} seats, ${room.default_equipment} laptops)`"></option>
                                     </template>
                                 </select>
                                 <p class="hint" x-show="roomsError" x-text="roomsError"></p>
