@@ -98,9 +98,9 @@ def error_reply(id, code, message):
 
 def load_project_dependencies():
     try:
-        from dotenv import load_dotenv
+        from src.env_files import load_env_files
 
-        load_dotenv(REPO_ROOT / ".env")
+        load_env_files()
     except ImportError:
         pass
     try:

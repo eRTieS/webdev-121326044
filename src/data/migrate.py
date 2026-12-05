@@ -34,8 +34,12 @@ def migrate(conn_str: str | None = None) -> list[str]:
 
 
 if __name__ == "__main__":  # pragma: no cover
-    from dotenv import load_dotenv
+    import os
 
-    load_dotenv()
-    names = migrate()
+    from src.env_files import load_env_files
+
+    exported = os.environ.get("DATABASE_URL")
+    load_env_files()
+    # Neon: migrations need the direct (unpooled) connection. An exported DATABASE_URL still wins.
+    names = migrate(exported or os.environ.get("DATABASE_URL_UNPOOLED"))
     print("Applied: " + ", ".join(names) if names else "Nothing to apply.")

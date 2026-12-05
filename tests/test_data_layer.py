@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 import pytest
-from src.data.db import get_cursor, transaction
+from src.data.db import get_cursor, ping, transaction
 from src.data.events import EventsRepository
 from src.data.migrate import migrate
 from src.data.rooms import RoomsRepository
@@ -892,3 +892,23 @@ def test_list_all_events_has_the_room_and_the_organizer(passwords):
 def test_get_event_returns_the_organizer(passwords):
     lab = event_id("Advanced Python Lab")
     assert EventsRepository(TEST_DB).get_event(lab)["organizer_id"] == user_id("organizer@example.com")
+
+
+def test_rooms_are_created_renamed_and_deleted(passwords):
+    rooms = RoomsRepository(TEST_DB)
+    room = rooms.create_room("Lab 303", 8, 2)
+    assert rooms.get_room(room["id"]) == room
+    assert rooms.create_room("Lab 303", 1, 1) is None
+    assert rooms.update_room_defaults(room["id"], 9, 1)["name"] == "Lab 303"
+    assert rooms.update_room_defaults(room["id"], 9, 1, "Lab 304")["name"] == "Lab 304"
+    assert rooms.update_room_defaults(room["id"], 9, 1, "Room 101") == "name_taken"
+    assert rooms.room_has_events(room["id"]) is False
+    assert rooms.room_has_events(room_ids()[0]) is True
+    rooms.delete_room(room["id"])
+    assert rooms.get_room(room["id"]) is None
+
+
+def test_ping_answers_for_a_live_database_and_raises_for_an_unreachable_one(passwords):
+    assert ping(TEST_DB) is None
+    with pytest.raises(psycopg.OperationalError):
+        ping("postgresql://nobody@127.0.0.1:1/nothing", timeout_seconds=2)

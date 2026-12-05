@@ -1,12 +1,12 @@
 import os
 import pytest
-from dotenv import load_dotenv
 from src.data.db import get_cursor
+from src.env_files import load_env_files
 from src.data.migrate import migrate
 from src.data.seed import seed
 
-# TEST_DATABASE_URL for the data-layer tests comes from .env
-load_dotenv()
+# TEST_DATABASE_URL for the data-layer tests comes from .env.local or .env
+load_env_files()
 
 TEST_DB = os.environ.get("TEST_DATABASE_URL")
 ORIG_DB = os.environ.get("DATABASE_URL")

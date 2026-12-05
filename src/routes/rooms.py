@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from pydantic import BaseModel
 
 from src.routes.auth import get_current_user
@@ -14,9 +14,16 @@ from src.services.factories import get_event_management_service, get_events_serv
 router = APIRouter(prefix="/api/rooms", tags=["rooms"])
 
 
+class CreateRoomRequest(BaseModel):
+    name: str
+    default_seats: int
+    default_equipment: int = 0
+
+
 class RoomDefaultsRequest(BaseModel):
     default_seats: int
     default_equipment: int
+    name: str | None = None
 
 
 @router.get("")
@@ -26,6 +33,18 @@ def list_rooms(
 ):
     try:
         return management.list_rooms(current_user)
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.post("", status_code=status.HTTP_201_CREATED)
+def create_room(
+    body: CreateRoomRequest,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.create_room(current_user, body.model_dump())
     except ServiceError as e:
         raise http_error(e)
 
@@ -53,6 +72,18 @@ def update_room_defaults(
     management: EventManagementService = Depends(get_event_management_service),
 ):
     try:
-        return management.update_room_defaults(current_user, room_id, body.model_dump())
+        return management.update_room_defaults(current_user, room_id, body.model_dump(exclude_none=True))
+    except ServiceError as e:
+        raise http_error(e)
+
+
+@router.delete("/{room_id}")
+def delete_room(
+    room_id: int,
+    current_user: dict[str, Any] = Depends(get_current_user),
+    management: EventManagementService = Depends(get_event_management_service),
+):
+    try:
+        return management.delete_room(current_user, room_id)
     except ServiceError as e:
         raise http_error(e)

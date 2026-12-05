@@ -189,12 +189,31 @@ class FakeRooms:
         room = self.rooms.get(room_id)
         return dict(room) if room else None
 
-    def update_room_defaults(self, room_id, seats, equipment):
+    def create_room(self, name, seats, equipment):
+        assert self.repo.in_transaction, "creating needs a transaction"
+        if any(r["name"] == name for r in self.rooms.values()):
+            return None
+        room_id = max(self.rooms, default=0) + 1
+        self.rooms[room_id] = {"id": room_id, "name": name, "default_seats": seats, "default_equipment": equipment}
+        return dict(self.rooms[room_id])
+
+    def update_room_defaults(self, room_id, seats, equipment, name=None):
         room = self.rooms.get(room_id)
         if room is None:
             return None
+        if name is not None and any(r["name"] == name and r["id"] != room_id for r in self.rooms.values()):
+            return "name_taken"
         room.update(default_seats=seats, default_equipment=equipment)
+        if name is not None:
+            room["name"] = name
         return dict(room)
+
+    def room_has_events(self, room_id):
+        return any(e["room_id"] == room_id for e in self.repo.events.values())
+
+    def delete_room(self, room_id):
+        assert [room_id] in self.locked, "deleting needs the room lock"
+        del self.rooms[room_id]
 
 
 @pytest.fixture
@@ -810,3 +829,85 @@ def test_only_an_admin_lists_every_event(service, repo):
     with pytest.raises(BlockedUserError):
         service.list_all_events({**ADMIN, "is_blocked": True})
 
+
+
+# ---- rooms: creating, renaming, deleting ----
+
+NEW_ROOM = {"name": "  Lab 303 ", "default_seats": 8, "default_equipment": 2}
+TAKEN = "A room with this name already exists"
+
+
+def test_admin_creates_a_room_with_a_trimmed_name(service, rooms):
+    room = service.create_room(ADMIN, NEW_ROOM)
+    assert room == {"id": 3, "name": "Lab 303", "default_seats": 8, "default_equipment": 2}
+    assert rooms.get_room(3) == room
+
+
+@pytest.mark.parametrize("user, error", [
+    (ORGANIZER, ForbiddenError), (STUDENT, ForbiddenError), ({**ADMIN, "is_blocked": True}, BlockedUserError),
+])
+def test_only_an_active_admin_creates_or_deletes_rooms(service, rooms, user, error):
+    with pytest.raises(error):
+        service.create_room(user, NEW_ROOM)
+    with pytest.raises(error):
+        service.delete_room(user, 2)
+    assert sorted(rooms.rooms) == [1, 2]
+
+
+@pytest.mark.parametrize("change", [
+    {"name": "   "}, {"name": None}, {"name": "x" * 101}, {"default_seats": -1}, {"default_equipment": None},
+])
+def test_a_bad_new_room_is_refused(service, rooms, change):
+    with pytest.raises(ValidationError):
+        service.create_room(ADMIN, {**NEW_ROOM, **change})
+    assert sorted(rooms.rooms) == [1, 2]
+
+
+def test_a_room_name_is_unique_whatever_the_capitals(service, rooms):
+    with pytest.raises(ConflictError, match=TAKEN):
+        service.create_room(ADMIN, {**NEW_ROOM, "name": "room 101"})
+    with pytest.raises(ConflictError, match=TAKEN):
+        service.update_room_defaults(ADMIN, 2, {"name": "ROOM 101", "default_seats": 1, "default_equipment": 1})
+    assert sorted(rooms.rooms) == [1, 2] and rooms.get_room(2)["name"] == "Lab 202"
+
+
+def test_a_name_taken_between_the_check_and_the_write_is_refused(service, rooms, monkeypatch):
+    monkeypatch.setattr(rooms, "list_rooms", lambda: [])
+    with pytest.raises(ConflictError, match=TAKEN):
+        service.create_room(ADMIN, {**NEW_ROOM, "name": "Room 101"})
+    with pytest.raises(ConflictError, match=TAKEN):
+        service.update_room_defaults(ADMIN, 2, {"name": "Room 101", "default_seats": 1, "default_equipment": 1})
+
+
+def test_admin_renames_a_room_and_may_change_only_its_capitals(service, rooms):
+    numbers = {"default_seats": 4, "default_equipment": 1}
+    assert service.update_room_defaults(ADMIN, 1, {**numbers, "name": "ROOM 101"})["name"] == "ROOM 101"
+    assert service.update_room_defaults(ADMIN, 1, numbers)["name"] == "ROOM 101"
+    with pytest.raises(ValidationError, match="Room name is required"):
+        service.update_room_defaults(ADMIN, 1, {**numbers, "name": " "})
+
+
+def test_admin_deletes_a_room_without_events(service, rooms):
+    assert service.delete_room(ADMIN, 2) == {"message": "Room deleted"}
+    assert sorted(rooms.rooms) == [1]
+    with pytest.raises(NotFoundError, match="Room not found"):
+        service.delete_room(ADMIN, 2)
+
+
+@pytest.mark.parametrize("status", ["draft", "published", "cancelled"])
+def test_a_room_with_any_event_is_not_deleted(service, repo, rooms, status):
+    repo.add_event(room_id=1, status=status)
+    with pytest.raises(ConflictError, match="This room has events and cannot be deleted"):
+        service.delete_room(ADMIN, 1)
+    assert 1 in rooms.rooms
+
+
+def test_a_room_deleted_while_an_event_is_being_planned_is_refused(service, repo, rooms, monkeypatch):
+    repo.add_event(event_id=1, room_id=1)
+    monkeypatch.setattr(rooms, "lock_rooms_for_update", lambda ids: rooms.rooms.pop(2, None))
+    with pytest.raises(NotFoundError, match="Room not found"):
+        service.create_event(ORGANIZER, new_event_data(room_id=2))
+    rooms.rooms[2] = {"id": 2, "name": "Lab 202", "default_seats": 12, "default_equipment": 3}
+    with pytest.raises(NotFoundError, match="Room not found"):
+        service.update_event(ORGANIZER, 1, {"room_id": 2})
+    assert repo.events[1]["room_id"] == 1 and list(repo.events) == [1]

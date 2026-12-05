@@ -32,11 +32,11 @@
     "5173": { "label": "frontend dev server" },
     "8000": { "label": "app (Python)" }
   },
-  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y --no-install-recommends sqlite3 && npm install -g @google/gemini-cli",
+  "postCreateCommand": "npm install -g @google/gemini-cli",
   "postAttachCommand": "echo 'Workspace ready. Start the agent with: gemini'",
   "customizations": {
     "vscode": {
-      "extensions": ["GitHub.copilot-chat", "ms-python.python", "qwtel.sqlite-viewer"],
+      "extensions": ["GitHub.copilot-chat", "ms-python.python"],
       "settings": {
         "files.trimTrailingWhitespace": true,
         "editor.formatOnSave": false

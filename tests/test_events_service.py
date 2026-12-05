@@ -1252,3 +1252,23 @@ def test_the_announcements_come_from_the_repository_with_the_current_time():
     repo.events[0]["start_time"] = NOW - timedelta(minutes=1)
     assert service.get_announcements(ACTIVE) == []
 
+
+
+@pytest.mark.parametrize(
+    "unused_filter",
+    [
+        {"needs_equipment": False},  # "no equipment needed" is not a filter
+        {"keywords": []},
+        {"keywords": ["  ", 7]},  # nothing usable in the list
+    ],
+)
+def test_search_events_a_filter_with_nothing_to_filter_by_is_left_out(unused_filter):
+    repo = FakeEventsRepository()
+    repo.events[0].update(equipment_count=0, free_equipment=0)  # would be lost if equipment were required
+    service = make_service(repo, model_client=lambda prompt: {"room": "Room 101", **unused_filter})
+
+    result = service.search_events(ACTIVE, "labs in room 101")
+
+    assert result["filters"] == {"room": "Room 101"}
+    assert [e["id"] for e in result["events"]] == [1]
+    assert result["is_fallback"] is False

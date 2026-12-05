@@ -14,6 +14,14 @@ def database_url() -> str:
     return url
 
 
+def ping(conn_str: str | None = None, timeout_seconds: int = 5) -> None:
+    """Raises when the database cannot be reached or cannot answer the cheapest query in time."""
+    with psycopg.connect(conn_str or database_url(), connect_timeout=timeout_seconds) as conn:
+        # SET LOCAL lasts for this transaction only, so it also works through Neon's pooler
+        conn.execute(f"SET LOCAL statement_timeout = {int(timeout_seconds) * 1000}")
+        conn.execute("SELECT 1")
+
+
 def get_connection(conn_str: str | None = None):
     return psycopg.connect(conn_str or database_url(), row_factory=dict_row)
 

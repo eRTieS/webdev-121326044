@@ -233,6 +233,12 @@ Screens:
 - [AC-44] A person whose account has a Google id signs in with Google again. They are signed in to the same account, and `users` has no second row for the email.
 - [AC-45] A visitor registers locally with the email of a Google-only account and sees "This email already has an account. Sign in with Google", and no row is added. A blocked person who signs in with Google sees the block message.
 
+### Slice 7: Health and errors
+- [AC-46] A visitor requests `/health`. With the database up they get 200 `{"status":"ok","db":"ok"}`; when the query fails they get 503 `{"status":"error","db":"down"}`. No rows change.
+- [AC-47] A visitor opens an unknown path and gets 404 "Page not found".
+- [AC-48] A visitor sends broken JSON and gets 400 "The request could not be read." No row is added.
+- [AC-49] A request hits an unexpected error. The user gets 500 with one sentence and no stack trace or error text, and the server log holds the full error.
+
 ## Traceability
 <!-- Filled in from Exercise 3 onward: each AC id, and the test that names it. -->
 | Criterion | Test |
