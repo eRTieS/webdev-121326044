@@ -188,7 +188,7 @@ FastAPI serves `index.html` and `admin.html` as static files; apart from the "no
 | "You don't have access to this page" | Server (`NO_ACCESS_PAGE` in `src/routes/admin.py`) | The refusal needs no data or script, and a user who is not an admin gets status 403 and never receives the admin page. | A blank browser tab until the whole answer arrives; there is no loading state. |
 
 Evidence, measured on 2026-12-05 in headless Chromium:
-- Waterfall of the live sign-in screen as deployed then (before the duplicate start-up request was removed), signed out, cache disabled, approximate Slow 4G: `/` 0-629 ms, `style.css` 606-1204 ms, Alpine 609-1279 ms, then two `/api/auth/me` requests from 1295 ms, finished at 1881 ms. Without throttling: 6 requests, 439 ms.
+- Waterfall of the live sign-in screen on 2026-12-06, signed out, cache disabled, approximate Slow 4G: `/` 0-624 ms, `style.css` 583-1183 ms, Alpine 583-1249 ms, then `/api/auth/me` 1264-1832 ms. Without throttling: 5 requests, 229 ms. The version of 2026-12-05 sent `/api/auth/me` twice and finished at 1881 ms.
 - Four states of the upcoming events list, on a local container with the API answers faked in the browser: "Loading upcoming events..." (5 s delay), the event card, "No upcoming lab events found", and, offline after Refresh, "Unable to reach the server to load events."
 - On 2026-12-06, after the UI fixes, the loading texts for start-up, events, search, My events, free rooms, notifications and the admin accounts were read in the local app with delayed, faked answers. "Please wait...", "Saving...", "Loading announcements..." and the loading texts for admin events and rooms come from reading the code.
 

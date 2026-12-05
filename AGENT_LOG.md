@@ -265,6 +265,13 @@ Changed by hand: renamed the error to BookingConflict
 - Checkpoints: the checklist measured in headless Chromium, mostly with faked API answers.
 - Went wrong: the earlier health tests named the criteria only as `AC_46`, so `ex3.mjs` did not find them, and the agent had not run that check then.
 
+## 2026-12-06 · Claude Code: deployment check, practice review and documents
+- Goal: confirm the merged UI fixes are live, look at Exercise 5, and bring the documents up to date.
+- Delegated: Claude Code checked the live site while signed out (health, new page, one `/api/auth/me`, broken and unsigned writes, waterfall, CI on `main`). I am skipping the peer review of Exercise 5; the agent reviewed my own project instead, without changing files. That is not an independent review, since Claude Code wrote much of the code.
+- Findings from that review, not fixed and without my verdicts: a session token survives sign-out; no rate limit; search text in the access log; a validation error repeats the password; a blocked organizer can list free rooms; layering in two routes; unannounced banners; security headers and PKCE missing.
+- Then updated `READINESS.md`, the waterfall evidence in `SPEC.md`, this log and `USAGE.md`.
+- Checked by me by hand, reported to the agent and not observed by it: live Google sign-in, persistence after a redeploy, the Render rollback, the live model search, and the signed-in checks on the live site. Their times and responses are not recorded yet.
+
 ## What the agent did that I did not ask for
 I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
 
