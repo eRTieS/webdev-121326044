@@ -1,6 +1,6 @@
 # Readiness report
 
-Checked on 2026-12-05. Written by Claude Code from its own checks; "How I checked" says what was run. Live means https://webdev-121326044.onrender.com; local means a developer machine, not Render.
+Checked on 2026-12-05, and the UI again on 2026-12-06 after fixes that are not yet deployed. Written by Claude Code from its own checks; "How I checked" says what was run. Live means https://webdev-121326044.onrender.com; local means a developer machine, not Render.
 
 ## 1. Live URL and how to verify it
 
@@ -39,7 +39,7 @@ node checks/ex4.mjs                                       # reads liveUrl from c
 
 | Failure | What happens |
 | --- | --- |
-| Database down | `/health` 503 `{"status":"error","db":"down"}`; the page still loads; sign-in shows "Something went wrong. Please try again."; the log has the full error. **A signed-in user who reloads sees the sign-in form with no error.** |
+| Database down | `/health` 503 `{"status":"error","db":"down"}`; the page still loads; sign-in shows "Something went wrong. Please try again."; the log has the full error. a signed-in user who reloads sees that sentence and a Try again button (not yet deployed; the live version shows the sign-in form with no error) |
 | Broken JSON | 400 "The request could not be read." |
 | Write without signing in | 401 "Not authenticated" |
 | Unknown path | 404 "Page not found" |
@@ -47,7 +47,7 @@ node checks/ex4.mjs                                       # reads liveUrl from c
 | Model unavailable | keyword results and "Smart search isn't available right now, showing keyword results" |
 | Bad deploy | roll back in Render, Events. **Not rehearsed, no timing.** |
 
-- How I checked: database down with a local container and a wrong database address; broken JSON and unsigned write with `POST /api/events` on the live site; the unknown path with `POST /api/notes` on the live site; offline in headless Chromium; the model row with a faked answer in the browser and the fallback tests in `tests/`.
+- How I checked: database down with a local container and a wrong database address, and the signed-in reload again on 2026-12-06 with the local app and an unreachable database; broken JSON and unsigned write with `POST /api/events` on the live site; the unknown path with `POST /api/notes` on the live site; offline in headless Chromium; the model row with a faked answer in the browser and the fallback tests in `tests/`.
 
 ## 4. Four states of one screen
 
@@ -60,7 +60,7 @@ The upcoming events list on the main page.
 | Empty | "No upcoming lab events found" | [empty](docs/ui/state-empty.png) |
 | Error | "Unable to reach the server to load events." | [error](docs/ui/state-error.png) |
 
-- How I checked: local app in headless Chromium, with a delayed, a filled and an empty API answer faked in the browser, then offline and Refresh. Not repeated on the live site with a real account.
+- How I checked: local app in headless Chromium on 2026-12-06, with a delayed, a filled and an empty API answer faked in the browser, then offline and Refresh. Not repeated on the live site with a real account.
 
 ## 5. Request waterfall
 
@@ -75,7 +75,7 @@ Sign-in screen of the live site, signed out, cache disabled.
 | `/api/auth/me` again | 1297-1870 | Alpine |
 
 - 5 requests, 1881 ms on approximate Slow 4G; without throttling 6 requests (with a 404 favicon), 439 ms.
-- `/api/auth/me` is sent twice, most likely because `x-init="init()"` repeats Alpine's own call of `init()`.
+- The live version measured here sends `/api/auth/me` twice, because `x-init="init()"` repeated Alpine's own call of `init()`. The attribute is removed in the code, which then sends it once locally (2026-12-06); not yet deployed.
 - How I checked: headless Chromium through its debugging protocol, network emulation of 562 ms latency and 180 kB/s down. This is an emulation of the F12 panel, not the panel itself. A signed-in waterfall was not measured.
 
 ## 6. Security basics checked
@@ -98,10 +98,9 @@ Sign-in screen of the live site, signed out, cache disabled.
 1. **No rate limiting.** Passwords can be guessed without limit, and any signed-in account can use up the model quota. How I checked: search of `src/`.
 2. **Recovery is unproven.** No rollback was rehearsed, and I did not check that data survives a redeploy. How I checked: neither was run.
 3. **The model name is out of date.** `gemini-2.5-flash` is listed as deprecated with a shutdown date of 2026-12-01 and automatic routing to `gemini-3.5-flash-lite`; the live model search was never tried. How I checked: Google's deprecations page, 2026-12-05.
-4. **An outage looks like a sign-out** for a signed-in user who reloads. How I checked: local container with the database down.
-5. **No security headers, and no PKCE** in Google sign-in. How I checked: section 6.
-6. **A screen in the spec is missing:** "My reservations" with saved events. How I checked: read the pages.
-7. **UI items not met:** design tokens everywhere, space reserved while loading, loading text for search and free rooms, helpful empty text on admin and the room list, 44 px targets, a visible "thinking" state. How I checked: `docs/UI.md`.
+4. **No security headers, and no PKCE** in Google sign-in. How I checked: section 6.
+5. **A screen in the spec is missing:** "My reservations" with saved events. How I checked: read the pages.
+6. **The UI fixes are not live.** Until they are merged and deployed, the live site still shows an outage as a sign-out and has the unmet items fixed on 2026-12-06. How I checked: `git log`; the fixes are not on `main`.
 
 ## 8. Model feature
 

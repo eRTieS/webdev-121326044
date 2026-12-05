@@ -258,6 +258,13 @@ Changed by hand: renamed the error to BookingConflict
 - False claims about the deployment: the agent reported none that it found to be false; I have not checked its claims independently. One test script of its own filled the hidden form first and showed a misleading "link request has expired" message; it was rerun on the visible form.
 - Not done: Render rollback, persistence after a redeploy, a live model search.
 
+## 2026-12-06 · Claude Code: UI checklist fixes
+- Goal: meet the seven unticked items in `docs/UI.md`, and make `checks/ex3.mjs` trace AC-46 to AC-49.
+- Delegated: Claude Code changed `src/static/`, the "no access" page in `src/routes/admin.py`, added `# AC-n` comments to `tests/test_health_and_errors_api.py`, and updated `READINESS.md`, the screens table in `SPEC.md` and `docs/UI.md`. I have not reviewed the diff yet.
+- Also changed: removed `x-init="init()"` from both pages, which ran start-up twice.
+- Checkpoints: the checklist measured in headless Chromium, mostly with faked API answers.
+- Went wrong: the earlier health tests named the criteria only as `AC_46`, so `ex3.mjs` did not find them, and the agent had not run that check then.
+
 ## What the agent did that I did not ask for
 I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
 

@@ -8,12 +8,12 @@
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
 </head>
 <body>
-    <div class="container" x-data="adminApp()" x-init="init()">
+    <div class="container" x-data="adminApp()">
         <div class="card">
             <div class="header-bar">
                 <div>
                     <h1>Admin</h1>
-                    <p style="color: var(--color-text-muted);">Accounts and rooms</p>
+                    <p class="muted">Accounts and rooms</p>
                 </div>
                 <a class="btn btn-secondary" href="/">Back to the events</a>
             </div>
@@ -28,39 +28,41 @@
                 <h2>Accounts</h2>
                 <button class="btn btn-secondary" @click="loadUsers()" :disabled="usersLoading">Refresh</button>
             </div>
-            <template x-if="usersLoading"><div class="empty-state"><p>Loading accounts...</p></div></template>
-            <template x-if="!usersLoading && usersError"><div class="banner banner-error" x-text="usersError"></div></template>
-            <template x-if="!usersLoading && !usersError && users.length === 0">
-                <div class="empty-state"><h3>No accounts</h3></div>
-            </template>
-            <template x-if="!usersLoading && !usersError && users.length > 0">
-                <div class="events-grid">
-                    <template x-for="person in users" :key="person.id">
-                        <div class="event-card">
-                            <div class="header-bar">
-                                <h3 x-text="person.email"></h3>
-                                <span class="badge" :class="person.is_blocked ? '' : 'badge-seats'" x-text="person.is_blocked ? 'Blocked' : 'Active'"></span>
+            <div class="cards-region">
+                <template x-if="usersLoading"><div class="empty-state"><p>Loading accounts...</p></div></template>
+                <template x-if="!usersLoading && usersError"><div class="banner banner-error" x-text="usersError"></div></template>
+                <template x-if="!usersLoading && !usersError && users.length === 0">
+                    <div class="empty-state"><h3>No accounts yet</h3><p>Accounts appear here when people register or sign in with Google.</p></div>
+                </template>
+                <template x-if="!usersLoading && !usersError && users.length > 0">
+                    <div class="events-grid">
+                        <template x-for="person in users" :key="person.id">
+                            <div class="event-card">
+                                <div class="header-bar">
+                                    <h3 x-text="person.email"></h3>
+                                    <span class="badge" :class="person.is_blocked ? '' : 'badge-seats'" x-text="person.is_blocked ? 'Blocked' : 'Active'"></span>
+                                </div>
+                                <div class="event-meta">
+                                    <span><strong>Active events:</strong> <span x-text="person.active_events"></span></span>
+                                    <span x-show="person.has_google">Signs in with Google</span>
+                                </div>
+                                <div class="form-group tight">
+                                    <label :for="'role-' + person.id">Role</label>
+                                    <select :id="'role-' + person.id" :value="person.role" @change="changeRole(person, $event.target.value, $event)" :disabled="busy === person.id">
+                                        <option value="user">User</option>
+                                        <option value="organizer">Organizer</option>
+                                        <option value="admin">Admin</option>
+                                    </select>
+                                </div>
+                                <div class="event-actions">
+                                    <button class="btn btn-secondary" @click="toggleBlock(person)" :disabled="busy === person.id" x-text="person.is_blocked ? 'Unblock' : 'Block'"></button>
+                                    <button class="btn btn-outline" @click="deleteUser(person)" :disabled="busy === person.id">Delete</button>
+                                </div>
                             </div>
-                            <div class="event-meta">
-                                <span><strong>Active events:</strong> <span x-text="person.active_events"></span></span>
-                                <span x-show="person.has_google">Signs in with Google</span>
-                            </div>
-                            <div class="form-group" style="margin-bottom: var(--space-3);">
-                                <label :for="'role-' + person.id">Role</label>
-                                <select :id="'role-' + person.id" :value="person.role" @change="changeRole(person, $event.target.value, $event)" :disabled="busy === person.id">
-                                    <option value="user">User</option>
-                                    <option value="organizer">Organizer</option>
-                                    <option value="admin">Admin</option>
-                                </select>
-                            </div>
-                            <div class="event-actions">
-                                <button class="btn btn-secondary" @click="toggleBlock(person)" :disabled="busy === person.id" x-text="person.is_blocked ? 'Unblock' : 'Block'"></button>
-                                <button class="btn btn-outline" @click="deleteUser(person)" :disabled="busy === person.id">Delete</button>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </template>
+                        </template>
+                    </div>
+                </template>
+            </div>
         </div>
 
         <!-- Events: cancel or delete any event (AC-34) -->
@@ -69,32 +71,34 @@
                 <h2>Events</h2>
                 <button class="btn btn-secondary" @click="loadEvents()" :disabled="eventsLoading">Refresh</button>
             </div>
-            <template x-if="eventsLoading"><div class="empty-state"><p>Loading events...</p></div></template>
-            <template x-if="!eventsLoading && eventsError"><div class="banner banner-error" x-text="eventsError"></div></template>
-            <template x-if="!eventsLoading && !eventsError && events.length === 0">
-                <div class="empty-state"><h3>No events</h3></div>
-            </template>
-            <template x-if="!eventsLoading && !eventsError && events.length > 0">
-                <div class="events-grid">
-                    <template x-for="item in events" :key="item.id">
-                        <div class="event-card">
-                            <div class="header-bar">
-                                <h3 x-text="item.title"></h3>
-                                <span class="badge" :class="item.status === 'published' ? 'badge-seats' : ''" x-text="statusLabel(item.status)"></span>
+            <div class="cards-region">
+                <template x-if="eventsLoading"><div class="empty-state"><p>Loading events...</p></div></template>
+                <template x-if="!eventsLoading && eventsError"><div class="banner banner-error" x-text="eventsError"></div></template>
+                <template x-if="!eventsLoading && !eventsError && events.length === 0">
+                    <div class="empty-state"><h3>No events yet</h3><p>Organizers create them with "Create event" on the main page.</p></div>
+                </template>
+                <template x-if="!eventsLoading && !eventsError && events.length > 0">
+                    <div class="events-grid">
+                        <template x-for="item in events" :key="item.id">
+                            <div class="event-card">
+                                <div class="header-bar">
+                                    <h3 x-text="item.title"></h3>
+                                    <span class="badge" :class="item.status === 'published' ? 'badge-seats' : ''" x-text="statusLabel(item.status)"></span>
+                                </div>
+                                <div class="event-meta">
+                                    <span><strong>Room:</strong> <span x-text="item.room_name"></span></span>
+                                    <span><strong>Start:</strong> <span x-text="formatTime(item.start_time)"></span></span>
+                                    <span><strong>Organizer:</strong> <span x-text="item.organizer_email || 'deleted account'"></span></span>
+                                </div>
+                                <div class="event-actions">
+                                    <button class="btn btn-secondary" x-show="item.status !== 'cancelled'" @click="cancelEvent(item)" :disabled="busy === 'event-' + item.id">Cancel event</button>
+                                    <button class="btn btn-outline" @click="deleteEvent(item)" :disabled="busy === 'event-' + item.id">Delete</button>
+                                </div>
                             </div>
-                            <div class="event-meta">
-                                <span><strong>Room:</strong> <span x-text="item.room_name"></span></span>
-                                <span><strong>Start:</strong> <span x-text="formatTime(item.start_time)"></span></span>
-                                <span><strong>Organizer:</strong> <span x-text="item.organizer_email || 'deleted account'"></span></span>
-                            </div>
-                            <div class="event-actions">
-                                <button class="btn btn-secondary" x-show="item.status !== 'cancelled'" @click="cancelEvent(item)" :disabled="busy === 'event-' + item.id">Cancel event</button>
-                                <button class="btn btn-outline" @click="deleteEvent(item)" :disabled="busy === 'event-' + item.id">Delete</button>
-                            </div>
-                        </div>
-                    </template>
-                </div>
-            </template>
+                        </template>
+                    </div>
+                </template>
+            </div>
         </div>
 
         <!-- Rooms: only an admin changes the defaults (AC-23) -->
@@ -103,31 +107,33 @@
                 <h2>Rooms</h2>
                 <button class="btn btn-secondary" @click="loadRooms()" :disabled="roomsLoading">Refresh</button>
             </div>
-            <template x-if="roomsLoading"><div class="empty-state"><p>Loading rooms...</p></div></template>
-            <template x-if="!roomsLoading && roomsError"><div class="banner banner-error" x-text="roomsError"></div></template>
-            <template x-if="!roomsLoading && !roomsError && rooms.length === 0">
-                <div class="empty-state"><h3>No rooms</h3></div>
-            </template>
-            <template x-if="!roomsLoading && !roomsError && rooms.length > 0">
-                <div class="events-grid">
-                    <template x-for="room in rooms" :key="room.id">
-                        <form class="event-card" @submit.prevent="saveRoom(room)">
-                            <h3 x-text="room.name"></h3>
-                            <div class="form-row">
-                                <div class="form-group">
-                                    <label :for="'seats-' + room.id">Default seats</label>
-                                    <input :id="'seats-' + room.id" type="number" min="0" x-model.number="room.default_seats" required>
+            <div class="cards-region">
+                <template x-if="roomsLoading"><div class="empty-state"><p>Loading rooms...</p></div></template>
+                <template x-if="!roomsLoading && roomsError"><div class="banner banner-error" x-text="roomsError"></div></template>
+                <template x-if="!roomsLoading && !roomsError && rooms.length === 0">
+                    <div class="empty-state"><h3>No rooms yet</h3><p>An admin adds rooms through the rooms API; this page only changes their defaults.</p></div>
+                </template>
+                <template x-if="!roomsLoading && !roomsError && rooms.length > 0">
+                    <div class="events-grid">
+                        <template x-for="room in rooms" :key="room.id">
+                            <form class="event-card" @submit.prevent="saveRoom(room)">
+                                <h3 x-text="room.name"></h3>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label :for="'seats-' + room.id">Default seats</label>
+                                        <input :id="'seats-' + room.id" type="number" min="0" x-model.number="room.default_seats" required>
+                                    </div>
+                                    <div class="form-group">
+                                        <label :for="'laptops-' + room.id">Default laptops</label>
+                                        <input :id="'laptops-' + room.id" type="number" min="0" x-model.number="room.default_equipment" required>
+                                    </div>
                                 </div>
-                                <div class="form-group">
-                                    <label :for="'laptops-' + room.id">Default laptops</label>
-                                    <input :id="'laptops-' + room.id" type="number" min="0" x-model.number="room.default_equipment" required>
-                                </div>
-                            </div>
-                            <button type="submit" class="btn btn-primary" :disabled="busy === 'room-' + room.id">Save</button>
-                        </form>
-                    </template>
-                </div>
-            </template>
+                                <button type="submit" class="btn btn-primary" :disabled="busy === 'room-' + room.id">Save</button>
+                            </form>
+                        </template>
+                    </div>
+                </template>
+            </div>
         </div>
     </div>
 

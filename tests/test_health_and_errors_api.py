@@ -19,6 +19,7 @@ def failing_query():
     raise ConnectionError("marker-database-unreachable")
 
 
+# AC-46
 @pytest.mark.parametrize("query, status, body", [
     (lambda: None, 200, {"status": "ok", "db": "ok"}),
     (failing_query, 503, {"status": "error", "db": "down"}),
@@ -36,6 +37,7 @@ def test_the_health_factory_uses_the_database_ping():
     assert get_health_service().check_database is ping
 
 
+# AC-47
 @pytest.mark.parametrize("path", ["/nope", "/api/nope", "/static/nope.js"])
 def test_AC_47_an_unknown_path_gets_404_and_one_message(client, path):
     resp = client.get(path)
@@ -46,6 +48,7 @@ def test_a_wrong_method_on_a_known_path_is_still_405(client):
     assert client.delete("/health").status_code == 405
 
 
+# AC-48
 @pytest.mark.parametrize("body", [
     b'{"email": "new@tu-sofia.bg", "password": "marker-password"',  # cut off
     b"\xff\xfe\xfa",  # not text at all
@@ -65,6 +68,7 @@ def test_a_readable_request_with_missing_fields_is_still_422(client):
     assert resp.status_code == 422 and isinstance(resp.json()["detail"], list)
 
 
+# AC-49
 def test_AC_49_an_unexpected_error_gets_one_sentence_and_the_log_gets_everything(client, caplog):
     class BrokenService:
         def start(self):
