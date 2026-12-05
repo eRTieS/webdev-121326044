@@ -224,6 +224,15 @@ Screens:
 - [AC-37] On an event's page, one user clicks "Notify me about equipment" and another user doesn't. A third user cancels their laptop booking for that event. The first user sees a notification in the bell and has one new row in `notifications`. The second user has none.
 - [AC-38] An organizer publishes event A, then event B. The main page shows B's announcement above A's. After A's start time in `events` is set to a minute ago, the main page no longer shows A's announcement.
 
+### Slice 6: Sign in with Google
+- [AC-39] A visitor signs in with Google for the first time, with an email no account has. A new account with the user role is created, `users` holds the email and Google's id, and the session cookie is set.
+- [AC-40] Google sends the visitor back with a wrong or missing `state`. They are refused with 400, no row is added to `users` and no session cookie is set.
+- [AC-41] Google reports the email as not verified. The sign-in is refused, no account is created, and no existing account is linked.
+- [AC-42] A local account already has the email. The visitor is asked for that account's password. A wrong password is refused, and `google_id` in `users` stays empty.
+- [AC-43] The visitor enters the right password. The Google id is saved on the existing account, and they are signed in to it with the same role and reservations.
+- [AC-44] A person whose account has a Google id signs in with Google again. They are signed in to the same account, and `users` has no second row for the email.
+- [AC-45] A visitor registers locally with the email of a Google-only account and sees "This email already has an account. Sign in with Google", and no row is added. A blocked person who signs in with Google sees the block message.
+
 ## Traceability
 <!-- Filled in from Exercise 3 onward: each AC id, and the test that names it. -->
 | Criterion | Test |

@@ -195,7 +195,7 @@ Changed by hand: renamed the error to BookingConflict
 ## 2026-12-04 · Gemini CLI: AI event search
 - Goal: the model feature from `SPEC.md`: a search box that turns text into filters with Gemini, with a 10 second timeout and a keyword search when the model fails; the last four failing `ex3.mjs` model checks.
 - Delegated: Gemini CLI (gemini-3.8-flash) wrote a plan, then five steps: the client (`src/clients/errors.py`, `src/clients/gemini.py`), `get_room_names`, the service (`search_events`, new filters on `get_upcoming_events`), the routes (`GET /api/events/search`, filters on `/upcoming`), and the page. Claude Code reviewed the plan and the diffs; it did not call the model and never saw the key.
-- Checkpoints: the plan was reviewed twice (below); `python -m pytest` after every step (140 tests at the end); service coverage 100%; one test per failure mode with a fake client, none calls the network; `ex3.mjs` went from 13 to 17. I tried the page in the browser. A real call to the provider with my key: not yet run, so the request format is still unverified.
+- Checkpoints: the plan was reviewed twice (below); `python -m pytest` after every step (140 tests at the end); service coverage 100%; one test per failure mode with a fake client, none calls the network; `ex3.mjs` went from 13 to 17. I tried the page in the browser. A real call to the provider with my key: on 2026-12-04, after the commit, `GET /api/events/search?q=python labs` returned `is_fallback: false` and the filters `{"keywords": ["python"]}`. A keyword fallback would have kept both words, so the model answered, which means the request format (`response_mime_type` included) is accepted. I did not see the raw reply, so this rests on that one call.
 - Went wrong:
   - The first plan named the provider in the service and the factory, and filtered the suggested filters in the browser, which cannot bring back the events the server had dropped; I had both changed (neutral `errors.py`, a server request for every edit).
   - The client's first version could have chained the original `httpx` exception, which carries the URL, into a traceback; fixed with `from None`.
@@ -205,6 +205,51 @@ Changed by hand: renamed the error to BookingConflict
   - The timeout is per phase (connect, write, read), not for the whole call, so a slow provider can take longer than 10 seconds in total.
   - One test failed after Gemini made the `</user_query>` escape case-insensitive, because its assertion searched the whole prompt, which contains the closing tag itself; it was a wrong test, and the corrected one checks the user's text only.
 - Changed by hand: the commits and the browser check. The `AGENTS.md` lines about `src/clients/` were edited by Claude Code after I approved them.
+
+## 2026-12-04 · CI: first push of the MCP and AI search work
+- Goal: a green `test` job on the first push of 11 commits.
+- Delegated: Claude Code read the CI logs I pasted, reproduced each failure locally and proposed fixes; I approved each edit and ran the commits myself. Gemini was not involved.
+- Checkpoints: after each fix I ran the CI commands in a copy of the tracked files, without `.env` and with the database variables unset, in a fresh virtualenv built only from `requirements.txt`.
+- Went wrong, three failures, none visible locally:
+  - `npm test` failed with "Missing script": the workflow runs it whenever a `package.json` exists, and mine only had the Exercise 1 `mcp` script. I added a `test` script that runs the MCP conformance check.
+  - A bare `pytest` could not import `src`, because I always ran `python -m pytest`, which puts the repository root on the path. I added `pytest.ini` with `pythonpath = .`.
+  - 16 API tests failed with a `get_logger()` TypeError. CI installed `opentelemetry-api 1.46.0`, which FastAPI's newest release calls wrongly; my machine had 1.45.2. Claude Code first blamed FastAPI and pinned it, which fixed nothing; the fresh virtualenv showed the same failure and found the real cause. I pinned `opentelemetry-api==1.45.2` instead.
+- Still red: the `coverage` job. The service gate is 100%, but the overall gate is 75.75% against 80%, because CI has no PostgreSQL and the 35 data-layer tests are skipped. Locally, with a database, it is 97%. I am leaving it until the database goes into CI.
+- Changed by hand: the commits and pushes.
+
+## 2026-12-04 · Gemini CLI plan and data layer, Claude Code service, routes and page: Slice 3 (AC-19 to AC-28)
+- Goal: creating, publishing, editing and cancelling events (organizer and admin), the room overlap rule, lowering seats and equipment, and room defaults for admins only.
+- Delegated: Gemini CLI wrote a plan (three rounds, reviewed by Claude Code) and Step 1, the migration and data layer. I then told Claude Code to make the Step 1 fixes itself and to write the rest, so Steps 2 to 4 (service, routes, page) were written by Claude Code and not by Gemini. I ran the commits.
+- Checkpoints: the plan was sent back twice before any code. After each step I ran `python -m pytest` (231 tests at the end, 105 pass and the rest skip without a database), the 100% gate on `src/services` (line and branch for the new file), and `ex3.mjs`. I checked the concurrency tests with a mutation: without the room lock the create race test fails, and with the wrong order the "latest" test fails.
+- Went wrong:
+  - The first plan put the overlap rule, the capacity cascade and the notifications into one data-layer function, so the rules would only be tested with PostgreSQL. I had it redone as a `transaction()` plus small primitives, with the rules in the service.
+  - Gemini's opposite-moves test failed once; it then changed the test so both threads moved into the same room, which no longer tested the deadlock. Its first failure was a wrong expectation (swapping two events at the same time is refused both ways), but the fix hid it. The new test moves two events at different times.
+  - `update_event` built its SQL from dictionary keys, and `insert_notifications` duplicated `create_notifications`. Fixed with a column allow-list and one function.
+  - The tests of the primitives ran in one transaction, where `NOW()` is the same for every row, so the "latest" order was only tested by id. Rewritten with explicit `created_at` values.
+  - Editing an event: the page offered only rooms with no event at that time, and the event's own room counted as booked by the event itself, so every edit forced a room change. I found this only because I tried the page. The room lookup now takes `exclude_event_id`.
+  - `ex3.mjs` looks for the text `AC-25`, not `AC_25`, so I put the id in a docstring of every AC test.
+- Chose differently from the plan: a separate `EventManagementService` in its own file; a title, description or duration change sends an "event updated" notification; a `status` in a PATCH body is ignored.
+- Not done yet: the bell in the page (Slice 5), the admin page (Slice 4) and Sign in with Google (Slice 6, criteria AC-39 to AC-45 added to `SPEC.md`).
+
+## 2026-12-04 · Claude Code: Slice 4, accounts and roles (AC-29 to AC-32)
+- Goal: the last admin cannot be demoted, blocked or deleted; blocking or deleting someone frees their seats and laptops; deleting or blocking an organizer cancels their active events after a warning; promotion; the admin page that is 403 for everyone else.
+- Delegated: Claude Code wrote it all (Gemini was not used), after I said "do the slice 4". I did not review a plan first; I read the diff afterwards. I ran the commits.
+- Checkpoints: 275 tests with the database, the 100% gate on `src/services`, branch coverage on the two new service files, `ex3.mjs` (AC-29 to AC-32 now traced), and a read-only check of the real routes with the demo accounts (admin 200, student 403, no cookie 303).
+- Decisions I should check: an event counts as active only if it is draft or published and has not finished; the warning is a 409 from the server that the page turns into a confirmation, and the server repeats the check; a blocked admin does not count as a remaining admin; blocking or deleting someone tells people who saved a full event that a seat opened.
+- Went wrong: my first query counted a finished event as active. I saw it from the seed data (the old Linux lab) when two data tests failed; the test expectations had been right. Not built, because no criterion asks for them: resetting a password and creating an admin account from the admin page, and the list of all events on it.
+
+## 2026-12-05 · Claude Code: Slice 5, notifications and the main page (AC-33 to AC-38)
+- Goal: the bell, the notifications still missing (organizer on sign-up, "Reservation is open", laptop freed), deleting an event while keeping its notifications, and the announcements on the main page.
+- Delegated: Claude Code wrote it all, after I said "do the slice 5". There was no plan review; I read the diff afterwards. I ran the commits. Migration 005 is new, and I have not applied it to the development database yet.
+- Checkpoints: 312 tests with the database, the 100% gate on `src/services`, data tests for the queries, a test where three page loads happen at once and send the "Reservation is open" message once, and `ex3.mjs` (AC-33 to AC-38 traced).
+- Decisions to check: "Reservation is open" is sent when the user loads the notifications, not by a timer; a freed laptop tells the people who asked, once, whether or not other laptops are free; sign-up and cancel now run in one transaction with their notifications; only an admin can delete an event; the bell counts what is new since the person last opened the list (kept in the browser, so it is per browser).
+- Went wrong: the old cancel tests failed after I added the organizer's message, because they counted every notification; I made them clear the sign-up message first. One data test compared the whole announcement list, which included the seeded lab, so it now looks only at its own events. I have not tried the bell and the new buttons in a browser.
+
+## 2026-12-05 · Claude Code: Slice 6, sign in with Google (AC-39 to AC-45)
+- Goal: sign in with Google by the authorization code flow, with the account rules from the spec. Added to the spec this session, after I noticed it was in the requirements and missing from the slices.
+- Delegated: Claude Code wrote it, after I said "do the slice 6". I have not reviewed the diff yet, and I have not signed in with a real Google account. Needs `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and `PUBLIC_BASE_URL` in my `.env`, and the callback address added in Google's console.
+- Checkpoints: 350 tests, the 100% gate on `src/services`, 98% overall, and `ex3.mjs` at 18/18. Google is replaced by a fake in the service tests and by `httpx.MockTransport` in the client tests.
+- Decisions to check: a Google-only account stores `!` as its password hash; a blocked person is signed in and sees the block message, as with a password; Google's id is saved only after the password is given, and the request lives in a signed cookie for 10 minutes; the email is taken from Google's userinfo endpoint over TLS, so the id token is not parsed.
 
 ## What the agent did that I did not ask for
 I read the whole Slice 2 diff, `git diff be236d5..HEAD`: source, migration and tests.
