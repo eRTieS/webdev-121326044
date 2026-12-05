@@ -269,3 +269,69 @@ button:focus-visible {
     padding: var(--space-7) var(--space-4);
     color: var(--color-text-muted);
 }
+
+.nav-row {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    margin-top: var(--space-4);
+}
+
+.form-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--space-4);
+}
+
+.hint {
+    margin-top: var(--space-1);
+    font-size: var(--font-size-sm);
+    color: var(--color-text-muted);
+}
+
+.header-actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+.bell {
+    position: relative;
+}
+
+.bell-count {
+    display: inline-block;
+    min-width: 1.4rem;
+    margin-left: var(--space-2);
+    padding: 0 var(--space-1);
+    border-radius: 999px;
+    background: var(--color-primary);
+    color: #ffffff;
+    font-size: var(--font-size-sm);
+    text-align: center;
+}
+
+.announcements,
+.notification-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.announcements li,
+.notification-list li {
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--color-border);
+}
+
+.notification-list small {
+    display: block;
+    color: var(--color-text-muted);
+}
+
+.or-divider {
+    text-align: center;
+    color: var(--color-text-muted);
+    margin: var(--space-3) 0;
+}

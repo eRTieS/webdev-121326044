@@ -21,7 +21,13 @@
                                 Signed in as <strong x-text="user.email"></strong> (<span x-text="user.role"></span>)
                             </p>
                         </div>
-                        <button class="btn btn-secondary" @click="logout()" :disabled="loading">Sign out</button>
+                        <div class="header-actions">
+                            <button class="btn btn-secondary bell" @click="showNotifications()" :aria-label="`Notifications, ${unreadCount()} new`">
+                                <span aria-hidden="true">Notifications</span>
+                                <span class="bell-count" x-show="unreadCount() > 0" x-text="unreadCount()"></span>
+                            </button>
+                            <button class="btn btn-secondary" @click="logout()" :disabled="loading">Sign out</button>
+                        </div>
                     </div>
 
                     <!-- Blocked Notice (AC-5) -->
@@ -31,11 +37,46 @@
                             <p style="margin-top: 0.25rem;">You can browse upcoming events, but signing up and saving events are disabled.</p>
                         </div>
                     </template>
+
+                    <!-- Navigation for organizers and admins (AC-27: their own events, including drafts) -->
+                    <template x-if="canManageEvents()">
+                        <div class="nav-row">
+                            <button class="btn" :class="view === 'events' ? 'btn-primary' : 'btn-secondary'" @click="showEvents()">Events</button>
+                            <button class="btn" :class="view === 'mine' ? 'btn-primary' : 'btn-secondary'" @click="showMine()">My events</button>
+                            <button class="btn" :class="view === 'form' && !editingId ? 'btn-primary' : 'btn-secondary'" @click="startCreate()" :disabled="user.is_blocked">Create event</button>
+                            <!-- Only admins see the link; anyone else who opens /admin gets 403 (AC-32) -->
+                            <template x-if="user.role === 'admin'">
+                                <a class="btn btn-secondary" href="/admin">Admin</a>
+                            </template>
+                        </div>
+                    </template>
                 </div>
 
                 <!-- Messages -->
                 <div x-show="errorMessage" class="banner banner-error" x-text="errorMessage"></div>
                 <div x-show="successMessage" class="banner banner-success" x-text="successMessage"></div>
+
+                <template x-if="view === 'events'">
+                <div>
+                <!-- Announcements: newly published events, newest first, until they start (AC-38) -->
+                <div class="card">
+                    <h2>New events</h2>
+                    <template x-if="announcementsLoading"><div class="empty-state"><p>Loading announcements...</p></div></template>
+                    <template x-if="!announcementsLoading && announcementsError"><div class="banner banner-error" x-text="announcementsError"></div></template>
+                    <template x-if="!announcementsLoading && !announcementsError && announcements.length === 0">
+                        <div class="empty-state"><p>No new events right now.</p></div>
+                    </template>
+                    <template x-if="!announcementsLoading && !announcementsError && announcements.length > 0">
+                        <ul class="announcements">
+                            <template x-for="item in announcements" :key="item.id">
+                                <li>
+                                    <strong x-text="item.title"></strong>
+                                    <span x-text="` in ${item.room_name}, ${formatTime(item.start_time)}`"></span>
+                                </li>
+                            </template>
+                        </ul>
+                    </template>
+                </div>
 
                 <!-- Search and Suggested Filters Section -->
                 <div class="card">
@@ -236,6 +277,11 @@
                                                     </label>
                                                     <button class="btn btn-outline" @click="saveEvent(event.id)" :disabled="actionLoading === event.id" x-text="event.saved ? 'Saved' : 'Save'">
                                                     </button>
+                                                    <template x-if="event.free_equipment === 0">
+                                                        <button class="btn btn-outline" @click="notifyAboutEquipment(event.id)" :disabled="actionLoading === event.id">
+                                                            Notify me about equipment
+                                                        </button>
+                                                    </template>
                                                 </div>
                                             </template>
                                         </div>
@@ -245,6 +291,146 @@
                         </div>
                     </template>
                 </div>
+                </div>
+                </template>
+
+                <!-- My events: the organizer's own events, drafts marked "Not published" (AC-27) -->
+                <template x-if="view === 'mine'">
+                    <div class="card">
+                        <div class="header-bar">
+                            <h2>My events</h2>
+                            <button class="btn btn-secondary" @click="loadMine()" :disabled="mineLoading">Refresh</button>
+                        </div>
+                        <template x-if="mineLoading"><div class="empty-state"><p>Loading your events...</p></div></template>
+                        <template x-if="!mineLoading && mineError"><div class="banner banner-error" x-text="mineError"></div></template>
+                        <template x-if="!mineLoading && !mineError && myEvents.length === 0">
+                            <div class="empty-state">
+                                <h3>You have no events yet</h3>
+                                <p>Use "Create event" to book a room.</p>
+                            </div>
+                        </template>
+                        <template x-if="!mineLoading && !mineError && myEvents.length > 0">
+                            <div class="events-grid">
+                                <template x-for="event in myEvents" :key="event.id">
+                                    <div class="event-card">
+                                        <div class="header-bar">
+                                            <h3 x-text="event.title"></h3>
+                                            <span class="badge" :class="statusBadgeClass(event.status)" x-text="statusLabel(event.status)"></span>
+                                        </div>
+                                        <div class="event-meta">
+                                            <span><strong>Start:</strong> <span x-text="formatTime(event.start_time)"></span></span>
+                                            <span><strong>Duration:</strong> <span x-text="`${event.duration_minutes} min`"></span></span>
+                                            <span><strong>Seats:</strong> <span x-text="event.seats"></span></span>
+                                            <span><strong>Laptops:</strong> <span x-text="event.equipment_count"></span></span>
+                                        </div>
+                                        <template x-if="event.status !== 'cancelled' && !user.is_blocked">
+                                            <div class="event-actions">
+                                                <button class="btn btn-secondary" @click="startEdit(event)" :disabled="actionLoading === event.id">Edit</button>
+                                                <template x-if="event.status === 'draft'">
+                                                    <button class="btn btn-primary" @click="publishEvent(event.id)" :disabled="actionLoading === event.id">Publish</button>
+                                                </template>
+                                                <button class="btn btn-outline" @click="cancelEvent(event)" :disabled="actionLoading === event.id">Cancel event</button>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </template>
+                            </div>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Notifications: the full list behind the bell, newest first. Each message keeps the event's title and time. -->
+                <template x-if="view === 'notifications'">
+                    <div class="card">
+                        <div class="header-bar">
+                            <h2>Notifications</h2>
+                            <div class="header-actions">
+                                <button class="btn btn-secondary" @click="loadNotifications()" :disabled="notificationsLoading">Refresh</button>
+                                <button class="btn btn-secondary" @click="showEvents()">Back to the events</button>
+                            </div>
+                        </div>
+                        <template x-if="notificationsLoading"><div class="empty-state"><p>Loading notifications...</p></div></template>
+                        <template x-if="!notificationsLoading && notificationsError"><div class="banner banner-error" x-text="notificationsError"></div></template>
+                        <template x-if="!notificationsLoading && !notificationsError && notifications.length === 0">
+                            <div class="empty-state"><h3>No notifications yet</h3><p>Changes to your events and reservations show up here.</p></div>
+                        </template>
+                        <template x-if="!notificationsLoading && !notificationsError && notifications.length > 0">
+                            <ul class="notification-list">
+                                <template x-for="note in notifications" :key="note.id">
+                                    <li>
+                                        <span x-text="note.message"></span>
+                                        <small x-text="formatTime(note.created_at)"></small>
+                                    </li>
+                                </template>
+                            </ul>
+                        </template>
+                    </div>
+                </template>
+
+                <!-- Create and edit an event (AC-19 to AC-22, AC-24 to AC-26) -->
+                <template x-if="view === 'form'">
+                    <div class="card">
+                        <h2 x-text="editingId ? 'Edit event' : 'Create event'"></h2>
+                        <form @submit.prevent="submitEventForm()">
+                            <div class="form-group">
+                                <label for="ev-title">Title</label>
+                                <input id="ev-title" type="text" maxlength="255" x-model="form.title" required>
+                            </div>
+                            <div class="form-group">
+                                <label for="ev-description">Description</label>
+                                <input id="ev-description" type="text" x-model="form.description">
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="ev-start">Starts (Sofia time)</label>
+                                    <input id="ev-start" type="datetime-local" x-model="form.start" @change="loadFreeRooms()" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="ev-duration">Duration (minutes)</label>
+                                    <input id="ev-duration" type="number" min="1" x-model.number="form.duration" @change="loadFreeRooms()" required>
+                                </div>
+                            </div>
+                            <div class="form-group">
+                                <label for="ev-room">Room</label>
+                                <select id="ev-room" x-model.number="form.roomId" @change="applyRoomDefaults()" required>
+                                    <option value="">Choose a free room</option>
+                                    <template x-for="room in freeRooms" :key="room.id">
+                                        <option :value="room.id" x-text="`${room.name} (${room.default_seats} seats, ${room.default_equipment} laptops)`"></option>
+                                    </template>
+                                </select>
+                                <p class="hint" x-show="roomsError" x-text="roomsError"></p>
+                                <p class="hint" x-show="editingId">The current room stays selected while it is free at the chosen time. Choosing another room fills in that room's seats and laptops, which you can change below.</p>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="ev-seats">Seats</label>
+                                    <input id="ev-seats" type="number" min="0" x-model.number="form.seats" required>
+                                </div>
+                                <div class="form-group">
+                                    <label for="ev-equipment">Laptops</label>
+                                    <input id="ev-equipment" type="number" min="0" x-model.number="form.equipment" required>
+                                </div>
+                            </div>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label for="ev-open">Reservation opens (optional)</label>
+                                    <input id="ev-open" type="datetime-local" x-model="form.reservationOpen">
+                                </div>
+                                <div class="form-group">
+                                    <label for="ev-close">Reservation closes (optional)</label>
+                                    <input id="ev-close" type="datetime-local" x-model="form.reservationClose">
+                                </div>
+                            </div>
+                            <div x-show="formError" class="banner banner-error" x-text="formError"></div>
+                            <div class="event-actions">
+                                <button type="submit" class="btn btn-primary" :disabled="formSaving">
+                                    <span x-text="formSaving ? 'Saving...' : (editingId ? 'Save changes' : 'Create draft')"></span>
+                                </button>
+                                <button type="button" class="btn btn-secondary" @click="showMine()" :disabled="formSaving">Back</button>
+                            </div>
+                        </form>
+                    </div>
+                </template>
             </div>
         </template>
 
@@ -262,7 +448,16 @@
                 <div x-show="errorMessage" class="banner banner-error" x-text="errorMessage"></div>
                 <div x-show="successMessage" class="banner banner-success" x-text="successMessage"></div>
 
-                <form @submit.prevent="submitAuthForm">
+                <form x-show="linking" @submit.prevent="linkGoogle">
+                    <p>An account with your Google email already exists. Enter its password to connect Google to it.</p>
+                    <div class="form-group">
+                        <label for="link-password">Password</label>
+                        <input id="link-password" type="password" x-model="password" autocomplete="current-password">
+                    </div>
+                    <button type="submit" class="btn btn-primary" style="width: 100%;" :disabled="loading">Connect Google</button>
+                </form>
+
+                <form x-show="!linking" @submit.prevent="submitAuthForm">
                     <div class="form-group">
                         <label for="email">Email</label>
                         <input id="email" type="email" x-model="email" required autocomplete="email" placeholder="name@tu-sofia.bg">
@@ -279,6 +474,9 @@
                     </button>
                 </form>
 
+                <div class="or-divider"><span>or</span></div>
+                <a class="btn btn-secondary" style="width: 100%; text-align: center;" href="/api/auth/google/login">Sign in with Google</a>
+
                 <p class="helper-text">Forgot your password? Ask an admin to reset it</p>
             </div>
         </template>
@@ -288,12 +486,32 @@
         function labApp() {
             return {
                 mode: 'login',
+                linking: false,
                 email: '',
                 password: '',
                 user: null,
                 loading: false,
                 errorMessage: '',
                 successMessage: '',
+
+                view: 'events', // 'events' | 'mine' | 'form' | 'notifications'
+                notifications: [],
+                notificationsLoading: false,
+                notificationsError: '',
+                seenAt: 0,
+                announcements: [],
+                announcementsLoading: false,
+                announcementsError: '',
+                myEvents: [],
+                mineLoading: false,
+                mineError: '',
+                editingId: null,
+                editingRoomId: null,
+                freeRooms: [],
+                roomsError: '',
+                formError: '',
+                formSaving: false,
+                form: { title: '', description: '', start: '', duration: 90, roomId: '', seats: 0, equipment: 0, reservationOpen: '', reservationClose: '' },
 
                 events: [],
                 eventsLoading: false,
@@ -319,11 +537,13 @@
 
                 async init() {
                     this.loading = true;
+                    this.linking = new URLSearchParams(window.location.search).get('google') === 'link';
                     try {
                         const res = await fetch('/api/auth/me');
                         if (res.ok) {
                             this.user = await res.json();
                             await this.fetchEvents();
+                            await this.loadExtras();
                         }
                     } catch (e) {
                         // Unauthenticated
@@ -336,6 +556,33 @@
                     this.mode = newMode;
                     this.errorMessage = '';
                     this.successMessage = '';
+                },
+
+                async linkGoogle() {
+                    this.errorMessage = '';
+                    this.loading = true;
+                    try {
+                        const res = await fetch('/api/auth/google/link', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ password: this.password })
+                        });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : 'Could not connect Google.';
+                            return;
+                        }
+                        this.user = data;
+                        this.password = '';
+                        this.linking = false;
+                        history.replaceState(null, '', '/');
+                        await this.fetchEvents();
+                        await this.loadExtras();
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.loading = false;
+                    }
                 },
 
                 async submitAuthForm() {
@@ -362,6 +609,7 @@
                         this.user = data;
                         this.password = '';
                         await this.fetchEvents();
+                        await this.loadExtras();
                     } catch (e) {
                         this.errorMessage = 'Network error. Please try again.';
                     } finally {
@@ -568,6 +816,292 @@
                     }
                 },
 
+                // ---- notifications, announcements, laptops ----
+                seenKey() {
+                    return `notificationsSeenAt:${this.user ? this.user.id : ''}`;
+                },
+
+                readSeenAt() {
+                    try {
+                        return Number(localStorage.getItem(this.seenKey())) || 0;
+                    } catch (e) {
+                        return 0;
+                    }
+                },
+
+                async loadExtras() {
+                    this.seenAt = this.readSeenAt();
+                    await Promise.all([this.loadNotifications(), this.loadAnnouncements()]);
+                },
+
+                // The bell counts what arrived since the person last opened the list
+                unreadCount() {
+                    return this.notifications.filter(n => new Date(n.created_at).getTime() > this.seenAt).length;
+                },
+
+                async loadNotifications() {
+                    this.notificationsLoading = true;
+                    this.notificationsError = '';
+                    try {
+                        const res = await fetch('/api/notifications');
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.notificationsError = typeof data.detail === 'string' ? data.detail : 'Failed to load notifications.';
+                            return;
+                        }
+                        this.notifications = data;
+                    } catch (e) {
+                        this.notificationsError = 'Unable to reach the server to load notifications.';
+                    } finally {
+                        this.notificationsLoading = false;
+                    }
+                },
+
+                async showNotifications() {
+                    this.view = 'notifications';
+                    await this.loadNotifications();
+                    this.seenAt = Date.now();
+                    try {
+                        localStorage.setItem(this.seenKey(), String(this.seenAt));
+                    } catch (e) {
+                        // The list still works; the count just starts again next time
+                    }
+                },
+
+                async loadAnnouncements() {
+                    this.announcementsLoading = true;
+                    this.announcementsError = '';
+                    try {
+                        const res = await fetch('/api/announcements');
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.announcementsError = typeof data.detail === 'string' ? data.detail : 'Failed to load announcements.';
+                            return;
+                        }
+                        this.announcements = data;
+                    } catch (e) {
+                        this.announcementsError = 'Unable to reach the server to load announcements.';
+                    } finally {
+                        this.announcementsLoading = false;
+                    }
+                },
+
+                async notifyAboutEquipment(eventId) {
+                    this.actionLoading = eventId;
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    try {
+                        const res = await fetch(`/api/events/${eventId}/notify-equipment`, { method: 'POST' });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : 'Failed to save your request.';
+                        } else {
+                            this.successMessage = data.message;
+                        }
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.actionLoading = null;
+                    }
+                },
+
+                // ---- organizer and admin: events ----
+                canManageEvents() {
+                    return !!this.user && (this.user.role === 'organizer' || this.user.role === 'admin');
+                },
+
+                statusLabel(status) {
+                    return { draft: 'Not published', published: 'Published', cancelled: 'Cancelled' }[status] || status;
+                },
+
+                statusBadgeClass(status) {
+                    return status === 'published' ? 'badge-seats' : '';
+                },
+
+                // "2027-03-01T10:00:00Z" -> "2027-03-01T12:00" for a datetime-local input, in Sofia time
+                toSofiaInput(iso) {
+                    if (!iso) return '';
+                    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+                        timeZone: 'Europe/Sofia', year: 'numeric', month: '2-digit', day: '2-digit',
+                        hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+                    }).formatToParts(new Date(iso)).map(p => [p.type, p.value]));
+                    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+                },
+
+                showEvents() {
+                    this.view = 'events';
+                    this.reloadCurrentEvents();
+                    this.loadAnnouncements();
+                },
+
+                async showMine() {
+                    this.view = 'mine';
+                    await this.loadMine();
+                },
+
+                async loadMine() {
+                    this.mineLoading = true;
+                    this.mineError = '';
+                    try {
+                        const res = await fetch('/api/events/mine');
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.mineError = data.detail || 'Failed to load your events.';
+                            return;
+                        }
+                        this.myEvents = data;
+                    } catch (e) {
+                        this.mineError = 'Unable to reach the server to load your events.';
+                    } finally {
+                        this.mineLoading = false;
+                    }
+                },
+
+                startCreate() {
+                    this.editingId = null;
+                    this.editingRoomId = null;
+                    this.form = { title: '', description: '', start: '', duration: 90, roomId: '', seats: 0, equipment: 0, reservationOpen: '', reservationClose: '' };
+                    this.freeRooms = [];
+                    this.roomsError = '';
+                    this.formError = '';
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    this.view = 'form';
+                },
+
+                async startEdit(event) {
+                    this.editingId = event.id;
+                    this.editingRoomId = event.room_id;
+                    this.form = {
+                        title: event.title,
+                        description: event.description || '',
+                        start: this.toSofiaInput(event.start_time),
+                        duration: event.duration_minutes,
+                        roomId: event.room_id,
+                        seats: event.seats,
+                        equipment: event.equipment_count,
+                        reservationOpen: this.toSofiaInput(event.reservation_open),
+                        reservationClose: this.toSofiaInput(event.reservation_close),
+                    };
+                    this.formError = '';
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    this.view = 'form';
+                    await this.loadFreeRooms();
+                },
+
+                // Rooms that are free at the chosen time. When editing, the event itself is left out of the
+                // check, so its own room is offered as long as it is still free at the chosen time.
+                async loadFreeRooms() {
+                    this.roomsError = '';
+                    if (!this.form.start || !(this.form.duration > 0)) {
+                        this.freeRooms = [];
+                        return;
+                    }
+                    try {
+                        const qs = new URLSearchParams({ start_time: this.form.start, duration_minutes: String(this.form.duration) });
+                        if (this.editingId) qs.set('exclude_event_id', String(this.editingId));
+                        const res = await fetch('/api/rooms/free?' + qs.toString());
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.freeRooms = [];
+                            this.form.roomId = '';
+                            this.roomsError = typeof data.detail === 'string' ? data.detail : 'Could not load the free rooms.';
+                            return;
+                        }
+                        const chosen = this.form.roomId;
+                        this.freeRooms = data;
+                        // Keep the chosen room only if it is still free; otherwise the person must pick another
+                        this.$nextTick(() => {
+                            this.form.roomId = data.some(r => r.id === chosen) ? chosen : '';
+                        });
+                    } catch (e) {
+                        this.freeRooms = [];
+                        this.form.roomId = '';
+                        this.roomsError = 'Unable to reach the server to load rooms.';
+                    }
+                },
+
+                // Pre-fill seats and laptops from the chosen room's defaults, as the spec describes
+                applyRoomDefaults() {
+                    const room = this.freeRooms.find(r => r.id === this.form.roomId);
+                    if (room) {
+                        this.form.seats = room.default_seats;
+                        this.form.equipment = room.default_equipment;
+                    }
+                },
+
+                eventPayload() {
+                    const f = this.form;
+                    const payload = {
+                        title: f.title,
+                        description: f.description || null,
+                        room_id: f.roomId,
+                        start_time: f.start,
+                        duration_minutes: f.duration,
+                        seats: f.seats,
+                        equipment_count: f.equipment,
+                        reservation_open: f.reservationOpen || null,
+                        reservation_close: f.reservationClose || null,
+                    };
+                    return payload;
+                },
+
+                async submitEventForm() {
+                    this.formError = '';
+                    this.formSaving = true;
+                    try {
+                        const url = this.editingId ? `/api/events/${this.editingId}` : '/api/events';
+                        const res = await fetch(url, {
+                            method: this.editingId ? 'PATCH' : 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(this.eventPayload()),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.formError = typeof data.detail === 'string' ? data.detail : 'Please check the form.';
+                            return;
+                        }
+                        this.successMessage = this.editingId ? 'Event updated' : 'Event created as a draft. Publish it when you are ready.';
+                        await this.showMine();
+                    } catch (e) {
+                        this.formError = 'Network error while saving the event.';
+                    } finally {
+                        this.formSaving = false;
+                    }
+                },
+
+                async eventAction(eventId, path, method, success, failure) {
+                    this.actionLoading = eventId;
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    try {
+                        const res = await fetch(`/api/events/${eventId}${path}`, { method });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : failure;
+                        } else {
+                            this.successMessage = success;
+                        }
+                        await this.loadMine();
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.actionLoading = null;
+                    }
+                },
+
+                publishEvent(eventId) {
+                    return this.eventAction(eventId, '/publish', 'POST', 'Event published', 'Failed to publish the event.');
+                },
+
+                cancelEvent(event) {
+                    if (!window.confirm(`Cancel "${event.title}"? Everyone signed up will be told, and their seats are released.`)) {
+                        return Promise.resolve();
+                    }
+                    return this.eventAction(event.id, '/cancel', 'POST', 'Event cancelled', 'Failed to cancel the event.');
+                },
+
                 formatTime(isoStr) {
                     if (!isoStr) return '';
                     try {
@@ -591,6 +1125,10 @@
                         await fetch('/api/auth/logout', { method: 'POST' });
                         this.user = null;
                         this.events = [];
+                        this.view = 'events';
+                        this.myEvents = [];
+                        this.notifications = [];
+                        this.announcements = [];
                         this.email = '';
                         this.password = '';
                         this.searchQuery = '';

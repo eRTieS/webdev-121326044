@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin - Lab Booking</title>
+    <link rel="stylesheet" href="/static/style.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.14.3/dist/cdn.min.js"></script>
+</head>
+<body>
+    <div class="container" x-data="adminApp()" x-init="init()">
+        <div class="card">
+            <div class="header-bar">
+                <div>
+                    <h1>Admin</h1>
+                    <p style="color: var(--color-text-muted);">Accounts and rooms</p>
+                </div>
+                <a class="btn btn-secondary" href="/">Back to the events</a>
+            </div>
+        </div>
+
+        <div x-show="errorMessage" class="banner banner-error" x-text="errorMessage"></div>
+        <div x-show="successMessage" class="banner banner-success" x-text="successMessage"></div>
+
+        <!-- Accounts: role, block, delete (AC-29 to AC-32) -->
+        <div class="card">
+            <div class="header-bar">
+                <h2>Accounts</h2>
+                <button class="btn btn-secondary" @click="loadUsers()" :disabled="usersLoading">Refresh</button>
+            </div>
+            <template x-if="usersLoading"><div class="empty-state"><p>Loading accounts...</p></div></template>
+            <template x-if="!usersLoading && usersError"><div class="banner banner-error" x-text="usersError"></div></template>
+            <template x-if="!usersLoading && !usersError && users.length === 0">
+                <div class="empty-state"><h3>No accounts</h3></div>
+            </template>
+            <template x-if="!usersLoading && !usersError && users.length > 0">
+                <div class="events-grid">
+                    <template x-for="person in users" :key="person.id">
+                        <div class="event-card">
+                            <div class="header-bar">
+                                <h3 x-text="person.email"></h3>
+                                <span class="badge" :class="person.is_blocked ? '' : 'badge-seats'" x-text="person.is_blocked ? 'Blocked' : 'Active'"></span>
+                            </div>
+                            <div class="event-meta">
+                                <span><strong>Active events:</strong> <span x-text="person.active_events"></span></span>
+                                <span x-show="person.has_google">Signs in with Google</span>
+                            </div>
+                            <div class="form-group" style="margin-bottom: var(--space-3);">
+                                <label :for="'role-' + person.id">Role</label>
+                                <select :id="'role-' + person.id" :value="person.role" @change="changeRole(person, $event.target.value, $event)" :disabled="busy === person.id">
+                                    <option value="user">User</option>
+                                    <option value="organizer">Organizer</option>
+                                    <option value="admin">Admin</option>
+                                </select>
+                            </div>
+                            <div class="event-actions">
+                                <button class="btn btn-secondary" @click="toggleBlock(person)" :disabled="busy === person.id" x-text="person.is_blocked ? 'Unblock' : 'Block'"></button>
+                                <button class="btn btn-outline" @click="deleteUser(person)" :disabled="busy === person.id">Delete</button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+
+        <!-- Events: cancel or delete any event (AC-34) -->
+        <div class="card">
+            <div class="header-bar">
+                <h2>Events</h2>
+                <button class="btn btn-secondary" @click="loadEvents()" :disabled="eventsLoading">Refresh</button>
+            </div>
+            <template x-if="eventsLoading"><div class="empty-state"><p>Loading events...</p></div></template>
+            <template x-if="!eventsLoading && eventsError"><div class="banner banner-error" x-text="eventsError"></div></template>
+            <template x-if="!eventsLoading && !eventsError && events.length === 0">
+                <div class="empty-state"><h3>No events</h3></div>
+            </template>
+            <template x-if="!eventsLoading && !eventsError && events.length > 0">
+                <div class="events-grid">
+                    <template x-for="item in events" :key="item.id">
+                        <div class="event-card">
+                            <div class="header-bar">
+                                <h3 x-text="item.title"></h3>
+                                <span class="badge" :class="item.status === 'published' ? 'badge-seats' : ''" x-text="statusLabel(item.status)"></span>
+                            </div>
+                            <div class="event-meta">
+                                <span><strong>Room:</strong> <span x-text="item.room_name"></span></span>
+                                <span><strong>Start:</strong> <span x-text="formatTime(item.start_time)"></span></span>
+                                <span><strong>Organizer:</strong> <span x-text="item.organizer_email || 'deleted account'"></span></span>
+                            </div>
+                            <div class="event-actions">
+                                <button class="btn btn-secondary" x-show="item.status !== 'cancelled'" @click="cancelEvent(item)" :disabled="busy === 'event-' + item.id">Cancel event</button>
+                                <button class="btn btn-outline" @click="deleteEvent(item)" :disabled="busy === 'event-' + item.id">Delete</button>
+                            </div>
+                        </div>
+                    </template>
+                </div>
+            </template>
+        </div>
+
+        <!-- Rooms: only an admin changes the defaults (AC-23) -->
+        <div class="card">
+            <div class="header-bar">
+                <h2>Rooms</h2>
+                <button class="btn btn-secondary" @click="loadRooms()" :disabled="roomsLoading">Refresh</button>
+            </div>
+            <template x-if="roomsLoading"><div class="empty-state"><p>Loading rooms...</p></div></template>
+            <template x-if="!roomsLoading && roomsError"><div class="banner banner-error" x-text="roomsError"></div></template>
+            <template x-if="!roomsLoading && !roomsError && rooms.length === 0">
+                <div class="empty-state"><h3>No rooms</h3></div>
+            </template>
+            <template x-if="!roomsLoading && !roomsError && rooms.length > 0">
+                <div class="events-grid">
+                    <template x-for="room in rooms" :key="room.id">
+                        <form class="event-card" @submit.prevent="saveRoom(room)">
+                            <h3 x-text="room.name"></h3>
+                            <div class="form-row">
+                                <div class="form-group">
+                                    <label :for="'seats-' + room.id">Default seats</label>
+                                    <input :id="'seats-' + room.id" type="number" min="0" x-model.number="room.default_seats" required>
+                                </div>
+                                <div class="form-group">
+                                    <label :for="'laptops-' + room.id">Default laptops</label>
+                                    <input :id="'laptops-' + room.id" type="number" min="0" x-model.number="room.default_equipment" required>
+                                </div>
+                            </div>
+                            <button type="submit" class="btn btn-primary" :disabled="busy === 'room-' + room.id">Save</button>
+                        </form>
+                    </template>
+                </div>
+            </template>
+        </div>
+    </div>
+
+    <script>
+        function adminApp() {
+            return {
+                users: [],
+                usersLoading: false,
+                usersError: '',
+                events: [],
+                eventsLoading: false,
+                eventsError: '',
+                rooms: [],
+                roomsLoading: false,
+                roomsError: '',
+                busy: null,
+                errorMessage: '',
+                successMessage: '',
+
+                async init() {
+                    await Promise.all([this.loadUsers(), this.loadEvents(), this.loadRooms()]);
+                },
+
+                async load(url, fallback) {
+                    const res = await fetch(url);
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : fallback);
+                    return data;
+                },
+
+                async loadUsers() {
+                    this.usersLoading = true;
+                    this.usersError = '';
+                    try {
+                        this.users = await this.load('/api/admin/users', 'Failed to load the accounts.');
+                    } catch (e) {
+                        this.usersError = e.message || 'Unable to reach the server.';
+                    } finally {
+                        this.usersLoading = false;
+                    }
+                },
+
+                statusLabel(status) {
+                    return { draft: 'Not published', published: 'Published', cancelled: 'Cancelled' }[status] || status;
+                },
+
+                formatTime(iso) {
+                    return new Intl.DateTimeFormat('en-GB', {
+                        timeZone: 'Europe/Sofia', year: 'numeric', month: 'short', day: 'numeric',
+                        hour: '2-digit', minute: '2-digit',
+                    }).format(new Date(iso));
+                },
+
+                async loadEvents() {
+                    this.eventsLoading = true;
+                    this.eventsError = '';
+                    try {
+                        this.events = await this.load('/api/admin/events', 'Failed to load the events.');
+                    } catch (e) {
+                        this.eventsError = e.message || 'Unable to reach the server.';
+                    } finally {
+                        this.eventsLoading = false;
+                    }
+                },
+
+                async sendEvent(item, method, path, success) {
+                    this.busy = 'event-' + item.id;
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    try {
+                        const res = await fetch(`/api/events/${item.id}${path}`, { method });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : 'The change was refused.';
+                        } else {
+                            this.successMessage = success;
+                        }
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.busy = null;
+                        await this.loadEvents();
+                    }
+                },
+
+                cancelEvent(item) {
+                    if (!window.confirm(`Cancel "${item.title}"? Everyone signed up will be told.`)) return Promise.resolve();
+                    return this.sendEvent(item, 'POST', '/cancel', `${item.title} is cancelled`);
+                },
+
+                deleteEvent(item) {
+                    if (!window.confirm(`Delete "${item.title}" for good? Everyone signed up will be told first.`)) return Promise.resolve();
+                    return this.sendEvent(item, 'DELETE', '', `${item.title} is deleted`);
+                },
+
+                async loadRooms() {
+                    this.roomsLoading = true;
+                    this.roomsError = '';
+                    try {
+                        this.rooms = await this.load('/api/rooms', 'Failed to load the rooms.');
+                    } catch (e) {
+                        this.roomsError = e.message || 'Unable to reach the server.';
+                    } finally {
+                        this.roomsLoading = false;
+                    }
+                },
+
+                // One request to change an account. A 409 that is the "active events" warning is shown as a
+                // confirmation first; the server insists on it, the page only asks the question.
+                async sendUser(person, method, body, confirm, success) {
+                    this.busy = person.id;
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    try {
+                        const qs = confirm ? '?confirm=true' : '';
+                        const res = await fetch(`/api/admin/users/${person.id}${qs}`, {
+                            method,
+                            headers: body ? { 'Content-Type': 'application/json' } : {},
+                            body: body ? JSON.stringify(body) : undefined,
+                        });
+                        const data = await res.json();
+                        if (res.status === 409 && !confirm && /active event/.test(data.detail || '')) {
+                            if (window.confirm(`${data.detail}.\n\nContinue?`)) {
+                                this.busy = null;
+                                return this.sendUser(person, method, body, true, success);
+                            }
+                        } else if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : 'The change was refused.';
+                        } else {
+                            this.successMessage = success;
+                        }
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.busy = null;
+                        await this.loadUsers();
+                    }
+                },
+
+                changeRole(person, role, domEvent) {
+                    if (role === person.role) return Promise.resolve();
+                    // Put the old value back until the server agrees; loadUsers shows the real one
+                    domEvent.target.value = person.role;
+                    return this.sendUser(person, 'PATCH', { role }, false, `${person.email} is now ${role}`);
+                },
+
+                toggleBlock(person) {
+                    const blocking = !person.is_blocked;
+                    return this.sendUser(person, 'PATCH', { is_blocked: blocking }, false,
+                        blocking ? `${person.email} is blocked` : `${person.email} is unblocked`);
+                },
+
+                deleteUser(person) {
+                    if (!window.confirm(`Delete ${person.email}? Their seats and laptops are released.`)) {
+                        return Promise.resolve();
+                    }
+                    return this.sendUser(person, 'DELETE', null, false, `${person.email} is deleted`);
+                },
+
+                async saveRoom(room) {
+                    this.busy = 'room-' + room.id;
+                    this.errorMessage = '';
+                    this.successMessage = '';
+                    try {
+                        const res = await fetch(`/api/rooms/${room.id}`, {
+                            method: 'PATCH',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ default_seats: room.default_seats, default_equipment: room.default_equipment }),
+                        });
+                        const data = await res.json();
+                        if (!res.ok) {
+                            this.errorMessage = typeof data.detail === 'string' ? data.detail : 'The room was not saved.';
+                        } else {
+                            this.successMessage = `${room.name} saved. Events that already exist keep their own numbers.`;
+                        }
+                    } catch (e) {
+                        this.errorMessage = 'Network error. Please try again.';
+                    } finally {
+                        this.busy = null;
+                    }
+                },
+            };
+        }
+    </script>
+</body>
+</html>
