@@ -98,8 +98,13 @@ def seed(
 
 
 if __name__ == "__main__":  # pragma: no cover
-    from dotenv import load_dotenv
+    from urllib.parse import urlsplit
 
-    load_dotenv()
+    from src.data.db import database_url
+    from src.env_files import load_env_files
+
+    load_env_files()
+    if (urlsplit(database_url()).hostname or "").endswith("neon.tech"):
+        raise SystemExit("Refusing to seed Neon: demo data is for a local database. Set DATABASE_URL in .env.local.")
     for email, password in seed().items():
         print(f"{email}  {password}")

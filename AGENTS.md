@@ -10,13 +10,13 @@ See `SPEC.md` for goals, non-goals and acceptance criteria.
 
 ## Commands
 <!-- How to install, run, test. Keep these exact and working. -->
-Run everything from the repository root. Settings come from `.env` (copy `.env.example`); `DATABASE_URL` and `SESSION_SECRET` have no defaults, and the app refuses to start without them.
+Run everything from the repository root. Settings come from `.env.local` (local development: the local PostgreSQL) and then `.env` (Neon connection strings, written by `neon env pull --file .env -s postgres`, plus the other secrets); copy `.env.example` as a guide. Exported variables win over both, and `.env.local` wins over `.env`. `DATABASE_URL` and `SESSION_SECRET` have no defaults, and the app refuses to start without them.
 
 - Install: `python3 -m venv .venv && . .venv/bin/activate && pip install -r requirements.txt`
 - Database, local machine (PostgreSQL 18 installed and running): once, `sudo -u postgres createuser --createdb "$USER" && createdb labbooking && createdb labbooking_test`. The server's socket is in `/tmp` but psycopg looks in `/var/run/postgresql`, so name it: `DATABASE_URL=postgresql:///labbooking?host=/tmp` and `TEST_DATABASE_URL=postgresql:///labbooking_test?host=/tmp`
 - Database, codespace: `docker run -d --name labdb -p 5432:5432 -e POSTGRES_PASSWORD="$PGPASSWORD" postgres:18`, then set `DATABASE_URL` to point at it
-- Migrate: `python -m src.data.migrate` (applies the files in `migrations/` that have not run yet)
-- Demo data, local only: `python -m src.data.seed` (demo accounts at example.com, new random passwords printed once; never run it against the deployed database)
+- Migrate: `python -m src.data.migrate` (applies the files in `migrations/` that have not run yet; with `.env.local` present this is the local database; without it, the Neon `production` branch over `DATABASE_URL_UNPOOLED`)
+- Demo data, local only: `python -m src.data.seed` (demo accounts at example.com, new random passwords printed once; never run it against the deployed database; it refuses a Neon host)
 - Python: development happens locally on Python 3.14; CI and the codespace use 3.12, so do not use anything newer than 3.12 offers.
 - Run: `uvicorn src.main:app --reload --port 8000`
 - Test: `python -m pytest` (the data-layer tests run only when `TEST_DATABASE_URL` is set, and wipe that database first)
