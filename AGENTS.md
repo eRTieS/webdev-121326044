@@ -21,7 +21,7 @@ Run everything from the repository root. Settings come from `.env.local` (local 
 - Python: development happens locally on Python 3.14; CI and the codespace use 3.12, so do not use anything newer than 3.12 offers.
 - Run: `uvicorn src.main:app --reload --port 8000`
 - Test: `python -m pytest` (the data-layer tests run only when `TEST_DATABASE_URL` is set, and wipe that database first)
-- Coverage: `python -m pytest --cov=src/services --cov-fail-under=100 && python -m pytest --cov=src --cov-fail-under=80`
+- Coverage: `npm run coverage` (the script in `package.json`, which CI also runs: 100% of lines and branches in `src/services`, then 80% of lines in all of `src`)
 - MCP server: `npm run mcp`
 
 ## Conventions
@@ -70,7 +70,7 @@ that talks to the database directly is a second, unguarded way into your data: n
 
 ## Tests and coverage
 - Every acceptance criterion in `SPEC.md` has an id like `AC-3`, and a test whose title contains that id.
-- The coverage gate runs in CI: 100% of the service layer, 80% overall.
+- The coverage gate runs in CI: 100% of the lines, functions and branches of the service layer, 80% of the lines overall.
 - A test is evidence. Changing a test so the code passes destroys the evidence.
 
 ## Always ask before
